@@ -14,15 +14,15 @@ public struct MenuBarPopoverView: View {
             // Header
             HStack(spacing: 8) {
                 Image(systemName: "gauge.with.dots.needle.67percent")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color(hex: "#0284C7"))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("AI Лимиты")
-                        .font(.system(size: 14.5, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.primary.opacity(0.92))
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Color(white: 0.12))
                     Text("Обновлено: \(Formatting.relativeUpdatedString(from: manager.lastRefreshDate))")
-                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(Color.primary.opacity(0.5))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color(white: 0.42))
                 }
                 Spacer()
                 Button {
@@ -133,8 +133,10 @@ public struct MenuBarPopoverView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
+            .foregroundStyle(Color(white: 0.25))
         }
         .frame(width: 348)
-        .background(GlassBackground(cornerRadius: 18))
+        .background(GlassBackground(cornerRadius: 16))
+        .environment(\.colorScheme, .light)
     }
 }

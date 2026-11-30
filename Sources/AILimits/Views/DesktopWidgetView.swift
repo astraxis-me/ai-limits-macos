@@ -14,17 +14,17 @@ public struct DesktopWidgetView: View {
             // Drag-anywhere header
             HStack(spacing: 8) {
                 Image(systemName: "gauge.with.dots.needle.67percent")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color(hex: "#0284C7"))
 
                 Text("AI Лимиты")
-                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color.primary.opacity(0.92))
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Color(white: 0.12))
 
                 if !manager.settings.compactWidget {
                     Text(manager.settings.showRemainingPercent ? "осталось" : "использовано")
-                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(Color.primary.opacity(0.45))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color(white: 0.42))
                 }
 
                 Spacer(minLength: 4)
@@ -71,7 +71,7 @@ public struct DesktopWidgetView: View {
                         .buttonStyle(.plain)
                         .help("Настройки")
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(white: 0.35))
                     .transition(.opacity)
                 }
             }
@@ -110,7 +110,8 @@ public struct DesktopWidgetView: View {
         }
         .padding(15)
         .frame(width: manager.settings.compactWidget ? 282 : 318)
-        .background(GlassBackground(cornerRadius: 22))
+        .background(GlassBackground(cornerRadius: 20))
+        .environment(\.colorScheme, .light)
         .opacity(manager.settings.widgetOpacity)
         .onHover { hovering in
             withAnimation(.easeInOut(duration: 0.15)) {
