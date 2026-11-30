@@ -109,17 +109,7 @@ public struct DesktopWidgetView: View {
         }
         .padding(14)
         .frame(width: manager.settings.compactWidget ? 276 : 310)
-        .background(
-            ZStack {
-                VisualEffectView(material: .hudWindow, blendingMode: .behindWindow, state: .active)
-                Color.black.opacity(0.14)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
-        )
+        .background(GlassBackground(cornerRadius: 20))
         .opacity(manager.settings.widgetOpacity)
         .onHover { hovering in
             withAnimation(.easeInOut(duration: 0.15)) {

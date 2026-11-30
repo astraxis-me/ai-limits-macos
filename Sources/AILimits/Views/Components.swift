@@ -32,6 +32,34 @@ public struct VisualEffectView: NSViewRepresentable {
     }
 }
 
+public struct GlassBackground: View {
+  public var cornerRadius: CGFloat = 20
+  public init(cornerRadius: CGFloat = 20) {
+    self.cornerRadius = cornerRadius
+  }
+  public var body: some View {
+    ZStack {
+      VisualEffectView(material: .popover, blendingMode: .behindWindow, state: .active)
+      RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        .fill(
+          LinearGradient(
+            colors: [
+              Color.white.opacity(0.55),
+              Color.white.opacity(0.18)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+          )
+        )
+    }
+    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    .overlay(
+      RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        .strokeBorder(Color.white.opacity(0.65), lineWidth: 1)
+    )
+  }
+}
+
 public extension Color {
     init(hex: String) {
         let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
@@ -169,6 +197,15 @@ public struct ProviderCardView: View {
         Color(hex: config.accentHex)
     }
 
+    private var usesBrowserConnect: Bool {
+        switch config.kind {
+        case .grok, .chatgpt, .geminiAntigravity:
+            return true
+        default:
+            return false
+        }
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: compact ? 6 : 8) {
             // Header
@@ -200,13 +237,26 @@ public struct ProviderCardView: View {
 
             // Content by state
             if case .planned = state {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Image(systemName: "clock.badge.checkmark")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                     Text(config.kind == .chatgpt ? "Скоро: шаг 2 (5ч + неделя)" : "Скоро: шаг 3 (Gemini / Antigravity)")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    if usesBrowserConnect {
+                        Button(action: onAuthenticate) {
+                            Text("Подключить")
+                                .font(.system(size: 11, weight: .semibold))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .fixedSize()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .tint(accent)
+                    }
                 }
                 .padding(.vertical, 2)
             } else if let snapshot, (snapshot.fiveHour != nil || snapshot.weekly != nil || !snapshot.extraWindows.isEmpty) {
@@ -258,12 +308,12 @@ public struct ProviderCardView: View {
                 }
             } else if case .needsAuth = state {
                 HStack(spacing: 8) {
-                    Text(config.kind == .grok ? "Требуется вход в Grok" : "Требуется настройка")
+                    Text(needsAuthMessage)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button(action: config.kind == .grok ? onAuthenticate : onOpenSettings) {
-                        Text(config.kind == .grok ? "Подключить" : "Настроить")
+                    Button(action: usesBrowserConnect ? onAuthenticate : onOpenSettings) {
+                        Text(usesBrowserConnect ? "Подключить" : "Настроить")
                             .font(.system(size: 11, weight: .semibold))
                             .padding(.horizontal, 9)
                             .padding(.vertical, 4)
@@ -281,7 +331,7 @@ public struct ProviderCardView: View {
                         .foregroundStyle(.orange)
                         .lineLimit(2)
                     HStack(spacing: 6) {
-                        if config.kind == .grok {
+                        if usesBrowserConnect {
                             Button("Подключить", action: onAuthenticate)
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
@@ -323,13 +373,26 @@ public struct ProviderCardView: View {
         }
         .padding(compact ? 10 : 12)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.primary.opacity(0.055))
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.white.opacity(0.28))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.45), lineWidth: 0.8)
         )
+    }
+
+    private var needsAuthMessage: String {
+        switch config.kind {
+        case .grok:
+            return "Требуется вход в Grok"
+        case .chatgpt:
+            return "Требуется вход в ChatGPT"
+        case .geminiAntigravity:
+            return "Требуется вход в Gemini"
+        default:
+            return "Требуется настройка"
+        }
     }
 
     @ViewBuilder

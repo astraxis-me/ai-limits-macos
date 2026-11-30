@@ -351,7 +351,11 @@ private struct ProviderDetailPane: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+            .background(Color.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.75)
+            )
 
             HStack(spacing: 8) {
                 Button {
@@ -414,7 +418,11 @@ private struct ProviderDetailPane: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+        .background(Color.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.75)
+        )
     }
 
     private var customHTTPSection: some View {

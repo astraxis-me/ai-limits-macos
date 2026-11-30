@@ -134,5 +134,6 @@ public struct MenuBarPopoverView: View {
             .padding(.vertical, 9)
         }
         .frame(width: 340)
+        .background(GlassBackground(cornerRadius: 16))
     }
 }
