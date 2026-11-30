@@ -51,6 +51,14 @@ mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 cp "${BIN_PATH}" "${MACOS_DIR}/AILimits"
 chmod +x "${MACOS_DIR}/AILimits"
 
+# SPM resource bundle (logos) must sit next to the executable for Bundle.module.
+BIN_DIR="$(dirname "${BIN_PATH}")"
+shopt -s nullglob
+for bundle in "${BIN_DIR}"/*.bundle; do
+    cp -R "${bundle}" "${MACOS_DIR}/"
+done
+shopt -u nullglob
+
 echo "▶ Генерация иконки AppIcon.icns..."
 swift "${SCRIPT_DIR}/generate-icon.swift" "${RESOURCES_DIR}/AppIcon.icns"
 

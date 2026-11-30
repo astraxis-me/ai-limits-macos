@@ -27,7 +27,10 @@ let package = Package(
         .executableTarget(
             name: "AILimits",
             dependencies: ["AILimitsCore"],
-            path: "Sources/AILimits"
+            path: "Sources/AILimits",
+            resources: [
+                .process("Resources")
+            ]
         ),
         .testTarget(
             name: "AILimitsTests",

@@ -250,14 +250,15 @@ public struct ProviderCardView: View {
         VStack(alignment: .leading, spacing: compact ? 4 : 7) {
             // Header
             HStack(spacing: 7) {
-                Image(systemName: config.symbolName)
-                    .font(.system(size: compact ? 11.5 : 13, weight: .semibold))
-                    .foregroundStyle(accent)
-                    .frame(width: compact ? 18 : 22, height: compact ? 18 : 22)
-                    .background(
-                        RoundedRectangle(cornerRadius: compact ? 5 : 7, style: .continuous)
-                            .fill(accent.opacity(0.18))
-                    )
+                ProviderLogoView(
+                    config: config,
+                    size: compact ? 13 : 15
+                )
+                .frame(width: compact ? 20 : 24, height: compact ? 20 : 24)
+                .background(
+                    RoundedRectangle(cornerRadius: compact ? 6 : 7, style: .continuous)
+                        .fill(accent.opacity(0.16))
+                )
 
                 Text(config.name)
                     .font(.system(size: compact ? 12 : 13.5, weight: .semibold))
