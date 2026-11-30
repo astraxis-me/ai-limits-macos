@@ -3,16 +3,31 @@ import SwiftUI
 import Combine
 import AILimitsCore
 
-private final class NonActivatingPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+private final class DraggableNonActivatingPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+}
+
+private final class WidgetChromeView: NSView {
+    var onDragMoved: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        window?.performDrag(with: event)
+        onDragMoved?()
+    }
+
+    override var mouseDownCanMoveWindow: Bool { true }
+}
+
+private final class WidgetHostingView: NSHostingView<DesktopWidgetView> {
+    override var mouseDownCanMoveWindow: Bool { true }
 }
 
 @MainActor
 public final class FloatingWidgetController: NSObject, NSWindowDelegate {
     private let manager: UsageManager
-    private var panel: NonActivatingPanel?
-    private var hostingView: NSHostingView<DesktopWidgetView>?
+    private var panel: DraggableNonActivatingPanel?
+    private var hostingView: WidgetHostingView?
     private var cancellables: Set<AnyCancellable> = []
 
     public init(manager: UsageManager) {
@@ -49,14 +64,14 @@ public final class FloatingWidgetController: NSObject, NSWindowDelegate {
         if panel != nil { return }
 
         let widgetView = DesktopWidgetView(manager: manager)
-        let hosting = NSHostingView(rootView: widgetView)
+        let hosting = WidgetHostingView(rootView: widgetView)
         hosting.translatesAutoresizingMaskIntoConstraints = false
 
         let initialSize = hosting.fittingSize
         let origin = initialOrigin(size: initialSize)
         let rect = NSRect(origin: origin, size: initialSize)
 
-        let p = NonActivatingPanel(
+        let p = DraggableNonActivatingPanel(
             contentRect: rect,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -66,10 +81,22 @@ public final class FloatingWidgetController: NSObject, NSWindowDelegate {
         p.backgroundColor = .clear
         p.isOpaque = false
         p.hasShadow = true
+        p.isMovable = true
         p.isMovableByWindowBackground = true
         p.hidesOnDeactivate = false
         p.delegate = self
-        p.contentView = hosting
+
+        let chrome = WidgetChromeView(frame: NSRect(origin: .zero, size: initialSize))
+        chrome.translatesAutoresizingMaskIntoConstraints = false
+        p.contentView = chrome
+        chrome.wantsLayer = true
+        chrome.addSubview(hosting)
+        NSLayoutConstraint.activate([
+            hosting.leadingAnchor.constraint(equalTo: chrome.leadingAnchor),
+            hosting.trailingAnchor.constraint(equalTo: chrome.trailingAnchor),
+            hosting.topAnchor.constraint(equalTo: chrome.topAnchor),
+            hosting.bottomAnchor.constraint(equalTo: chrome.bottomAnchor),
+        ])
 
         self.panel = p
         self.hostingView = hosting

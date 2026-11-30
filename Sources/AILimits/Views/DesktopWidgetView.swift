@@ -74,6 +74,8 @@ public struct DesktopWidgetView: View {
                     .transition(.opacity)
                 }
             }
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
 
             if manager.enabledProviders.isEmpty {
                 VStack(spacing: 6) {
