@@ -32,26 +32,62 @@ public struct VisualEffectView: NSViewRepresentable {
     }
 }
 
-/// System Control Center / menu-bar popover glass (vibrancy, no milky overlay).
+public enum GlassShellStyle {
+    /// Desktop widget shell.
+    case desktop
+    /// Menu-bar tray panel (Control Center substrate).
+    case menuTray
+}
+
+/// Frosted shell: blur substrate + translucent glass tint on top.
 public struct GlassBackground: View {
     public var cornerRadius: CGFloat = 20
+    public var style: GlassShellStyle = .desktop
 
-    public init(cornerRadius: CGFloat = 20) {
+    public init(cornerRadius: CGFloat = 20, style: GlassShellStyle = .desktop) {
         self.cornerRadius = cornerRadius
+        self.style = style
     }
 
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        VisualEffectView(material: .hudWindow, blendingMode: .behindWindow, state: .active)
-            .clipShape(shape)
-            .overlay(
-                shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
+        let material: NSVisualEffectView.Material = style == .menuTray ? .hudWindow : .hudWindow
+        ZStack {
+            // Substrate (system blur of desktop/wallpaper behind the panel)
+            VisualEffectView(material: material, blendingMode: .behindWindow, state: .active)
+            // Glass tint sitting on the substrate
+            shape.fill(Color.primary.opacity(style == .menuTray ? 0.07 : 0.05))
+            shape.fill(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(style == .menuTray ? 0.14 : 0.10),
+                        Color.white.opacity(0.02)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
             )
-            .shadow(color: .black.opacity(0.28), radius: 18, x: 0, y: 8)
+        }
+        .clipShape(shape)
+        .overlay(
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(0.42),
+                        Color.white.opacity(0.10),
+                        Color.primary.opacity(0.18)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 0.9
+            )
+        )
+        .shadow(color: .black.opacity(0.32), radius: style == .menuTray ? 22 : 16, x: 0, y: 10)
     }
 }
 
-/// Nested Control Center tile — soft vibrancy fill, no opaque white card.
+/// Elevated glass tile on the shell substrate.
 public struct GlassCardBackground: View {
     public var cornerRadius: CGFloat = 12
     public var accent: Color = .clear
@@ -64,15 +100,16 @@ public struct GlassCardBackground: View {
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         ZStack {
-            shape.fill(.ultraThinMaterial)
-            shape.fill(Color.primary.opacity(0.05))
+            shape.fill(.thinMaterial)
+            shape.fill(Color.white.opacity(0.10))
             if accent != .clear {
-                shape.fill(accent.opacity(0.06))
+                shape.fill(accent.opacity(0.08))
             }
         }
         .overlay(
-            shape.strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6)
+            shape.strokeBorder(Color.white.opacity(0.28), lineWidth: 0.7)
         )
+        .shadow(color: .black.opacity(0.12), radius: 6, x: 0, y: 2)
     }
 }
 
@@ -200,26 +237,30 @@ public struct ProviderCardView: View {
         var rows: [LimitWindow] = []
         if let fiveHour = snapshot.fiveHour { rows.append(fiveHour) }
         if let weekly = snapshot.weekly { rows.append(weekly) }
-        let extrasLimit = compact ? 3 : 4
-        rows.append(contentsOf: snapshot.extraWindows.prefix(extrasLimit))
+        // Grok productUsage (GrokBot / Cursor / AppBuilder) is a share of one weekly pool,
+        // not separate limits — never show as progress bars.
+        if config.kind != .grok {
+            let extrasLimit = compact ? 1 : 2
+            rows.append(contentsOf: snapshot.extraWindows.prefix(extrasLimit))
+        }
         return rows
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 6 : 8) {
+        VStack(alignment: .leading, spacing: compact ? 4 : 7) {
             // Header
-            HStack(spacing: 8) {
+            HStack(spacing: 7) {
                 Image(systemName: config.symbolName)
-                    .font(.system(size: compact ? 12.5 : 13.5, weight: .semibold))
+                    .font(.system(size: compact ? 11.5 : 13, weight: .semibold))
                     .foregroundStyle(accent)
-                    .frame(width: 22, height: 22)
+                    .frame(width: compact ? 18 : 22, height: compact ? 18 : 22)
                     .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: compact ? 5 : 7, style: .continuous)
                             .fill(accent.opacity(0.18))
                     )
 
                 Text(config.name)
-                    .font(.system(size: compact ? 13 : 14, weight: .semibold))
+                    .font(.system(size: compact ? 12 : 13.5, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
 
@@ -359,8 +400,8 @@ public struct ProviderCardView: View {
                 }
             }
         }
-        .padding(compact ? 10 : 12)
-        .background(GlassCardBackground(cornerRadius: 14, accent: accent))
+        .padding(compact ? 8 : 11)
+        .background(GlassCardBackground(cornerRadius: compact ? 11 : 13, accent: accent))
     }
 
     private var needsAuthMessage: String {

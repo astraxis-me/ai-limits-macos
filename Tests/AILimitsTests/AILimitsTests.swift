@@ -88,7 +88,8 @@ struct AILimitsTests {
         #expect(snapshot.accountLabel == "user@x.ai")
         #expect(abs((snapshot.weekly?.usedPercent ?? -1) - 71.0) < 0.01)
         #expect(snapshot.weekly?.resetsAt != nil)
-        #expect(snapshot.extraWindows.contains(where: { $0.title.contains("GrokBot") || $0.id.contains("grokbot") }))
+        // Product shares are not separate limit rows.
+        #expect(!snapshot.extraWindows.contains(where: { $0.title.contains("GrokBot") || $0.id.contains("grokbot") }))
     }
 
     @Test("Parse ACP billing legacy monthlyLimit and empty payload")
@@ -172,7 +173,7 @@ struct AILimitsTests {
         )
         #expect(snapshot.fiveHour == nil)
         #expect(abs((snapshot.weekly?.usedPercent ?? -1) - 28.0) < 0.01)
-        #expect(snapshot.extraWindows.count >= 2)
+        #expect(snapshot.extraWindows.isEmpty)
     }
 
     @Test("JSONPathExtractor reads nested dicts and array indices")

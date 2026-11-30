@@ -144,7 +144,7 @@ public struct SettingsView: View {
                 }
 
                 HStack {
-                    Text("Прозрачность виджета")
+                    Text("Прозрачность")
                     Slider(
                         value: Binding(
                             get: { manager.settings.widgetOpacity },
@@ -160,7 +160,7 @@ public struct SettingsView: View {
                         .monospacedDigit()
                         .frame(width: 42, alignment: .trailing)
                 }
-                Text("Ползунок меняет прозрачность всего окна виджета на рабочем столе.")
+                Text("Действует на меню в трее и на виджет на рабочем столе.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -96,7 +96,9 @@ public enum GrokParsers {
             }
         }
 
-        for containerKey in ["product_usage", "productUsage", "config_usage", "configUsage", "quota", "quotas"] {
+        // Skip productUsage / product_usage — those are shares of the same weekly credit pool
+        // (GrokBot, Cursor, GrokAppBuilder), not independent limits.
+        for containerKey in ["config_usage", "configUsage", "quota", "quotas"] {
             if let sub = root[containerKey] as? [String: Any] {
                 collectNestedWindowDicts(from: sub, prefix: nil, into: &candidates)
             } else if let arr = root[containerKey] as? [[String: Any]] {

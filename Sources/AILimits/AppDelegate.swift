@@ -30,6 +30,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         manager.onWidgetSettingsChanged = { [weak self] in
             self?.floatingWidgetController.applyVisibilityAndLevel()
+            // Menu bar panel reads opacity from settings on next open / Combine sink.
         }
 
         Task {

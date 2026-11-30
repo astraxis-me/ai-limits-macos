@@ -11,105 +11,68 @@ public struct MenuBarPopoverView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Header
             HStack(spacing: 8) {
                 Image(systemName: "gauge.with.dots.needle.67percent")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color(hex: "#0284C7"))
-                VStack(alignment: .leading, spacing: 2) {
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(hex: "#38BDF8"))
+                VStack(alignment: .leading, spacing: 1) {
                     Text("AI Лимиты")
-                        .font(.system(size: 15, weight: .semibold))
-                    Text("Обновлено: \(Formatting.relativeUpdatedString(from: manager.lastRefreshDate))")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(Formatting.relativeUpdatedString(from: manager.lastRefreshDate))
+                        .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 Button {
                     Task { await manager.refreshAll() }
                 } label: {
-                    HStack(spacing: 4) {
-                        if manager.isRefreshing {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 11, weight: .semibold))
-                        }
-                        Text("Обновить")
-                            .font(.system(size: 11, weight: .medium))
-                    }
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11, weight: .semibold))
+                        .rotationEffect(.degrees(manager.isRefreshing ? 360 : 0))
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.plain)
                 .disabled(manager.isRefreshing)
+                .help("Обновить")
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
+            .padding(.horizontal, 12)
+            .padding(.top, 11)
+            .padding(.bottom, 8)
 
-            Divider()
-
-            ScrollView {
-                VStack(spacing: 11) {
-                    if manager.enabledProviders.isEmpty {
-                        Text("Включите хотя бы одного провайдера в настройках")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .padding(.vertical, 20)
-                    } else {
-                        ForEach(manager.enabledProviders) { provider in
-                            ProviderCardView(
-                                config: provider,
-                                snapshot: manager.snapshots[provider.id],
-                                state: manager.states[provider.id] ?? .needsAuth,
-                                showRemaining: manager.settings.showRemainingPercent,
-                                compact: false,
-                                onAuthenticate: { manager.onOpenWebAuth?(provider.id) },
-                                onRefresh: { Task { await manager.refreshProvider(provider.id) } },
-                                onOpenSettings: { manager.onOpenSettings?() }
-                            )
-                        }
-                    }
-
-                    // Show inactive built-in providers subtly so user can jump straight to settings
-                    let plannedInactive = manager.settings.providers.filter { !$0.isEnabled }
-                    if !plannedInactive.isEmpty {
-                        HStack(spacing: 6) {
-                            Image(systemName: "plus.circle")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                            Text("В очереди: \(plannedInactive.map(\.name).joined(separator: ", "))")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                            Spacer()
-                            Button("Подключить") {
-                                manager.onOpenSettings?()
-                            }
-                            .buttonStyle(.link)
-                            .font(.system(size: 10.5))
-                        }
-                        .padding(.horizontal, 4)
-                        .padding(.top, 2)
+            VStack(spacing: 6) {
+                if manager.enabledProviders.isEmpty {
+                    Text("Включите провайдера в настройках")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 10)
+                } else {
+                    ForEach(manager.enabledProviders) { provider in
+                        ProviderCardView(
+                            config: provider,
+                            snapshot: manager.snapshots[provider.id],
+                            state: manager.states[provider.id] ?? .needsAuth,
+                            showRemaining: manager.settings.showRemainingPercent,
+                            compact: true,
+                            onAuthenticate: { manager.onOpenWebAuth?(provider.id) },
+                            onRefresh: { Task { await manager.refreshProvider(provider.id) } },
+                            onOpenSettings: { manager.onOpenSettings?() }
+                        )
                     }
                 }
-                .padding(12)
             }
-            .frame(maxHeight: 380)
+            .padding(.horizontal, 10)
 
-            Divider()
-
-            // Footer actions
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Button {
                     manager.settings.showDesktopWidget.toggle()
                     manager.saveSettings()
                 } label: {
                     Label(
-                        manager.settings.showDesktopWidget ? "Скрыть виджет" : "Показать виджет",
+                        manager.settings.showDesktopWidget ? "Скрыть виджет" : "Виджет",
                         systemImage: manager.settings.showDesktopWidget ? "eye.slash" : "macwindow"
                     )
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 11, weight: .medium))
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
 
                 Spacer()
 
@@ -117,24 +80,27 @@ public struct MenuBarPopoverView: View {
                     manager.onOpenSettings?()
                 } label: {
                     Label("Настройки", systemImage: "gearshape")
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 11, weight: .medium))
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
 
                 Button {
                     NSApp.terminate(nil)
                 } label: {
                     Image(systemName: "power")
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 11, weight: .medium))
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .help("Выйти")
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
             .foregroundStyle(.secondary)
         }
-        .frame(width: 348)
-        .background(GlassBackground(cornerRadius: 16))
+        .frame(width: 292)
+        .background(
+            GlassBackground(cornerRadius: 16, style: .menuTray)
+        )
     }
 }
