@@ -146,13 +146,15 @@ public final class UsageManager: ObservableObject {
             states[providerId] = .connected
             configStore.saveCache(snapshots)
         case .needsAuth(let reason):
-            states[providerId] = .needsAuth
+            // Keep last good Grok/etc. snapshot visible; only show connect CTA when empty.
             if snapshots[providerId] == nil {
-                // Keep state as needsAuth; reason shown in UI
-                _ = reason
+                states[providerId] = .needsAuth
+            } else {
+                states[providerId] = .connected
             }
+            _ = reason
         case .failure(let message, let rawDebug):
-            if let rawDebug, let existing = snapshots[providerId] {
+            if let existing = snapshots[providerId] {
                 snapshots[providerId] = UsageSnapshot(
                     providerId: existing.providerId,
                     accountLabel: existing.accountLabel,
@@ -162,16 +164,20 @@ public final class UsageManager: ObservableObject {
                     extraWindows: existing.extraWindows,
                     fetchedAt: existing.fetchedAt,
                     sourceLabel: existing.sourceLabel,
-                    rawDebugJSON: rawDebug
+                    rawDebugJSON: rawDebug ?? existing.rawDebugJSON
                 )
+                // Bars stay up from cache; footnote shows the refresh error.
+                states[providerId] = .error(message)
             } else if let rawDebug {
                 snapshots[providerId] = UsageSnapshot(
                     providerId: providerId,
                     sourceLabel: config.name,
                     rawDebugJSON: rawDebug
                 )
+                states[providerId] = .error(message)
+            } else {
+                states[providerId] = .error(message)
             }
-            states[providerId] = .error(message)
         case .planned:
             states[providerId] = .planned
         }

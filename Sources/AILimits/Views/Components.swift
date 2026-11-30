@@ -252,12 +252,7 @@ public struct ProviderCardView: View {
             HStack(spacing: 7) {
                 ProviderLogoView(
                     config: config,
-                    size: compact ? 13 : 15
-                )
-                .frame(width: compact ? 20 : 24, height: compact ? 20 : 24)
-                .background(
-                    RoundedRectangle(cornerRadius: compact ? 6 : 7, style: .continuous)
-                        .fill(accent.opacity(0.16))
+                    size: compact ? 14 : 16
                 )
 
                 Text(config.name)

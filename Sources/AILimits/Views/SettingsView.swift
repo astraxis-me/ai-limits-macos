@@ -36,8 +36,8 @@ public struct SettingsView: View {
                 List(selection: $selectedProviderId) {
                     ForEach(manager.settings.providers) { provider in
                         HStack(spacing: 8) {
-                            ProviderLogoView(config: provider, size: 14)
-                                .frame(width: 18)
+                            ProviderLogoView(config: provider, size: 15)
+                                .frame(width: 18, height: 18)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(provider.name)
                                     .font(.system(size: 12.5, weight: .medium))
@@ -256,9 +256,8 @@ private struct ProviderDetailPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                ProviderLogoView(config: provider, size: 18)
-                    .frame(width: 34, height: 34)
-                    .background(Color(hex: provider.accentHex).opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                ProviderLogoView(config: provider, size: 22)
+                    .frame(width: 28, height: 28)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(provider.name)

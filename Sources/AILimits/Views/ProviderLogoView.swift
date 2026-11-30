@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import AILimitsCore
 
-/// Brand mark for a provider (PNG next to the app / in Resources).
+/// Brand mark for a provider — transparent PNG, no colored tile behind it.
 public struct ProviderLogoView: View {
     public let kind: ProviderKind
     public let symbolName: String
@@ -35,12 +35,20 @@ public struct ProviderLogoView: View {
     public var body: some View {
         Group {
             if let resourceName, let nsImage = Self.loadLogo(named: resourceName, asTemplate: kind == .grok) {
-                Image(nsImage: nsImage)
-                    .resizable()
-                    .interpolation(.high)
-                    .antialiased(true)
-                    .aspectRatio(contentMode: .fit)
-                    .foregroundStyle(kind == .grok ? Color.primary : Color.clear)
+                if kind == .grok {
+                    Image(nsImage: nsImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .antialiased(true)
+                        .aspectRatio(contentMode: .fit)
+                        .foregroundStyle(.primary)
+                } else {
+                    Image(nsImage: nsImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .antialiased(true)
+                        .aspectRatio(contentMode: .fit)
+                }
             } else {
                 Image(systemName: symbolName)
                     .font(.system(size: size * 0.72, weight: .semibold))
@@ -48,6 +56,7 @@ public struct ProviderLogoView: View {
             }
         }
         .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 
     /// Avoid `Bundle.module` — it traps when the SPM executable is wrapped in a .app.
@@ -55,11 +64,11 @@ public struct ProviderLogoView: View {
         let candidates: [URL?] = [
             Bundle.main.url(forResource: name, withExtension: "png"),
             Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "Logos"),
-            Bundle.main.bundleURL
-                .appendingPathComponent("Contents/MacOS/AILimits_AILimits.bundle/Contents/Resources/\(name).png"),
+            Bundle.main.resourceURL?.appendingPathComponent("\(name).png"),
             Bundle.main.bundleURL
                 .appendingPathComponent("Contents/Resources/\(name).png"),
-            // Dev / swift run fallback next to the executable
+            Bundle.main.bundleURL
+                .appendingPathComponent("Contents/MacOS/AILimits_AILimits.bundle/Contents/Resources/\(name).png"),
             URL(fileURLWithPath: CommandLine.arguments[0])
                 .deletingLastPathComponent()
                 .appendingPathComponent("AILimits_AILimits.bundle/Contents/Resources/\(name).png"),

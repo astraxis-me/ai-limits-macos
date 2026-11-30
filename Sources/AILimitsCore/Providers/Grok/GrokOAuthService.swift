@@ -391,7 +391,8 @@ public enum GrokOAuthService {
             return .needsAuth(reason: "Войдите в Grok через браузер (OAuth)")
         }
 
-        if let expiresAt = tokens.expiresAt, expiresAt.timeIntervalSinceNow < 60 {
+        // Refresh a bit early — billing calls fail hard on near-expiry tokens.
+        if tokens.expiresAt == nil || (tokens.expiresAt?.timeIntervalSinceNow ?? 0) < 120 {
             if let refreshed = await refreshTokens(tokens, configStore: configStore) {
                 tokens = refreshed
             }
@@ -417,6 +418,13 @@ public enum GrokOAuthService {
             return .success(snapshot)
 
         case .failure(let msg, let raw):
+            // One refresh+retry on transient billing failures.
+            if let refreshed = await refreshTokens(tokens, configStore: configStore) {
+                let retry = await performBillingRequest(tokens: refreshed)
+                if case .success(let snapshot) = retry {
+                    return .success(snapshot)
+                }
+            }
             return .failure(msg, rawDebug: raw)
         }
     }
