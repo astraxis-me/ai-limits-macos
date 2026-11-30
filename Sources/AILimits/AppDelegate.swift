@@ -23,9 +23,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.settingsWindowController.show()
         }
 
-        manager.onOpenWebAuth = { [weak self] in
+        manager.onOpenWebAuth = { [weak self] providerId in
             self?.menuBarController.closePopover()
-            self?.browserAuthWindowController.show()
+            self?.browserAuthWindowController.show(providerId: providerId)
         }
 
         manager.onWidgetSettingsChanged = { [weak self] in

@@ -219,6 +219,7 @@ private struct ProviderDetailPane: View {
     @State private var customSecretInput: String = ""
     @State private var grokSyncMessage: String?
     @State private var grokSyncSuccess: Bool = false
+    @State private var grokAdvancedExpanded: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -359,7 +360,7 @@ private struct ProviderDetailPane: View {
 
             HStack(spacing: 8) {
                 Button {
-                    manager.onOpenWebAuth?()
+                    manager.onOpenWebAuth?(provider.id)
                 } label: {
                     Label("Войти в браузере", systemImage: "safari")
                 }
@@ -383,27 +384,31 @@ private struct ProviderDetailPane: View {
                     .foregroundStyle(grokSyncSuccess ? .green : .orange)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Резервный Cookie или Copy as cURL (если удобнее вставить вручную):")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 6) {
-                    SecureField("sso=...; sso-rw=... или curl ...", text: $manualCookieInput)
-                        .textFieldStyle(.roundedBorder)
-                    Button("Сохранить") {
-                        Task {
-                            if let err = await manager.applyManualGrokCookieInput(manualCookieInput) {
-                                grokSyncSuccess = false
-                                grokSyncMessage = err
-                            } else {
-                                grokSyncSuccess = true
-                                grokSyncMessage = "Cookie сохранён, лимиты обновлены."
+            DisclosureGroup("Дополнительно", isExpanded: $grokAdvancedExpanded) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Резервный Cookie или Copy as cURL (если удобнее вставить вручную):")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        SecureField("sso=...; sso-rw=... или curl ...", text: $manualCookieInput)
+                            .textFieldStyle(.roundedBorder)
+                        Button("Сохранить") {
+                            Task {
+                                if let err = await manager.applyManualGrokCookieInput(manualCookieInput) {
+                                    grokSyncSuccess = false
+                                    grokSyncMessage = err
+                                } else {
+                                    grokSyncSuccess = true
+                                    grokSyncMessage = "Cookie сохранён, лимиты обновлены."
+                                }
                             }
                         }
+                        .buttonStyle(.bordered)
                     }
-                    .buttonStyle(.bordered)
                 }
+                .padding(.top, 6)
             }
+            .font(.system(size: 12, weight: .medium))
         }
     }
 

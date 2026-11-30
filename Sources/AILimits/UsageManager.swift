@@ -20,7 +20,7 @@ public final class UsageManager: ObservableObject {
     public let configStore: ConfigStore
     private var refreshTimer: Timer?
 
-    public var onOpenWebAuth: (() -> Void)?
+    public var onOpenWebAuth: ((String) -> Void)?
     public var onOpenSettings: (() -> Void)?
     public var onWidgetSettingsChanged: (() -> Void)?
 

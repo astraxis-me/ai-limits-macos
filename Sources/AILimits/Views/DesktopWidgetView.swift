@@ -99,7 +99,7 @@ public struct DesktopWidgetView: View {
                             state: manager.states[provider.id] ?? .needsAuth,
                             showRemaining: manager.settings.showRemainingPercent,
                             compact: manager.settings.compactWidget,
-                            onAuthenticate: { manager.onOpenWebAuth?() },
+                            onAuthenticate: { manager.onOpenWebAuth?(provider.id) },
                             onRefresh: { Task { await manager.refreshProvider(provider.id) } },
                             onOpenSettings: { manager.onOpenSettings?() }
                         )

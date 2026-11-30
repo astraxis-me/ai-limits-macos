@@ -5,6 +5,7 @@ import AILimitsCore
 @MainActor
 public final class BrowserAuthWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
+    private var currentProviderId: String?
     private let manager: UsageManager
     private let sessionBox = OAuthSessionBox()
 
@@ -13,25 +14,41 @@ public final class BrowserAuthWindowController: NSObject, NSWindowDelegate {
         super.init()
     }
 
-    public func show() {
-        if let existing = window {
+    public func show(providerId: String) {
+        if let existing = window, currentProviderId == providerId {
             NSApp.activate(ignoringOtherApps: true)
             existing.makeKeyAndOrderFront(nil)
             sessionBox.triggerStart?()
             return
         }
 
-        let view = BrowserAuthView(manager: manager, sessionBox: sessionBox) { [weak self] in
+        let providerName = manager.settings.providers.first { $0.id == providerId }?.name ?? providerId
+        let view = BrowserAuthView(
+            manager: manager,
+            sessionBox: sessionBox,
+            providerId: providerId
+        ) { [weak self] in
             self?.window?.close()
         }
+
+        if let existing = window {
+            existing.contentViewController = NSHostingController(rootView: view)
+            existing.title = "Авторизация \(providerName)"
+            currentProviderId = providerId
+            NSApp.activate(ignoringOtherApps: true)
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+
         let hosting = NSHostingController(rootView: view)
         let win = NSWindow(contentViewController: hosting)
-        win.title = "Авторизация Grok"
+        win.title = "Авторизация \(providerName)"
         win.styleMask = [.titled, .closable]
         win.isReleasedWhenClosed = false
         win.delegate = self
         win.center()
         self.window = win
+        self.currentProviderId = providerId
 
         NSApp.activate(ignoringOtherApps: true)
         win.makeKeyAndOrderFront(nil)
@@ -39,6 +56,7 @@ public final class BrowserAuthWindowController: NSObject, NSWindowDelegate {
 
     public func windowWillClose(_ notification: Notification) {
         sessionBox.cancelCurrent()
+        currentProviderId = nil
     }
 }
 
@@ -56,6 +74,7 @@ private final class OAuthSessionBox {
 private struct BrowserAuthView: View {
     @ObservedObject var manager: UsageManager
     let sessionBox: OAuthSessionBox
+    let providerId: String
     let onClose: () -> Void
 
     @State private var isRunning = false
@@ -63,13 +82,37 @@ private struct BrowserAuthView: View {
     @State private var errorMessage: String?
     @State private var lastAuthURL: URL?
 
-    @State private var showCurlFallback = false
-    @State private var curlOrCookieInput = ""
-    @State private var fallbackMessage: String?
-    @State private var fallbackSuccess = false
+    private var providerConfig: ProviderConfig? {
+        manager.settings.providers.first { $0.id == providerId }
+    }
+
+    private var providerKind: ProviderKind {
+        providerConfig?.kind ?? .grok
+    }
+
+    private var providerName: String {
+        providerConfig?.name ?? providerId
+    }
 
     private var defaultBrowserName: String {
         BrowserCookieReader.defaultBrowserDisplayName()
+    }
+
+    private var supportsBrowserOAuth: Bool {
+        providerKind == .grok
+    }
+
+    private var subtitle: String {
+        switch providerKind {
+        case .grok:
+            return "Войдите в свой аккаунт подписки xAI / SuperGrok в открывшемся окне браузера."
+        case .chatgpt:
+            return "Вход через браузер по умолчанию для аккаунта ChatGPT / Codex."
+        case .geminiAntigravity:
+            return "Вход через браузер по умолчанию для Gemini / Antigravity."
+        default:
+            return "Настройте подключение в параметрах провайдера."
+        }
     }
 
     var body: some View {
@@ -77,11 +120,11 @@ private struct BrowserAuthView: View {
             HStack(spacing: 10) {
                 Image(systemName: "safari.fill")
                     .font(.system(size: 22))
-                    .foregroundStyle(Color(hex: "#38BDF8"))
+                    .foregroundStyle(Color(hex: providerConfig?.accentHex ?? "#38BDF8"))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Авторизация Grok в \(defaultBrowserName)")
+                    Text("Авторизация \(providerName) в \(defaultBrowserName)")
                         .font(.system(size: 15, weight: .bold))
-                    Text("Войдите в свой аккаунт подписки xAI / SuperGrok в открывшемся окне браузера.")
+                    Text(subtitle)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -112,71 +155,64 @@ private struct BrowserAuthView: View {
                 }
 
                 HStack(spacing: 8) {
-                    if isRunning {
-                        if let lastAuthURL {
-                            Button("Открыть страницу входа снова") {
-                                NSWorkspace.shared.open(lastAuthURL)
+                    if supportsBrowserOAuth {
+                        if isRunning {
+                            if let lastAuthURL {
+                                Button("Открыть страницу входа снова") {
+                                    NSWorkspace.shared.open(lastAuthURL)
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+
+                            Button("Отмена") {
+                                sessionBox.cancelCurrent()
+                                isRunning = false
+                                errorMessage = "Авторизация отменена."
+                                statusText = "Ожидание действия"
+                            }
+                            .buttonStyle(.bordered)
+                        } else {
+                            Button("Повторить вход") {
+                                Task { await beginBrowserOAuth() }
                             }
                             .buttonStyle(.borderedProminent)
                         }
-
-                        Button("Отмена") {
-                            sessionBox.cancelCurrent()
-                            isRunning = false
-                            errorMessage = "Авторизация отменена."
-                            statusText = "Ожидание действия"
-                        }
-                        .buttonStyle(.bordered)
-                    } else {
-                        Button("Повторить вход") {
-                            Task { await beginBrowserOAuth() }
-                        }
-                        .buttonStyle(.borderedProminent)
                     }
                 }
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
-
-            DisclosureGroup("Запасной способ: вставить cURL / Cookie", isExpanded: $showCurlFallback) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Если вход по OAuth недоступен, вставьте `Copy as cURL` с `grok.com` из DevTools → Network или строку `Cookie`:")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 6) {
-                        TextField("curl 'https://grok.com/...' -H 'cookie: ...' или sso=...", text: $curlOrCookieInput)
-                            .textFieldStyle(.roundedBorder)
-                        Button("Применить") {
-                            Task { await applyManualInput() }
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(curlOrCookieInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                    if let fallbackMessage {
-                        Text(fallbackMessage)
-                            .font(.system(size: 11))
-                            .foregroundStyle(fallbackSuccess ? .green : .orange)
-                    }
-                }
-                .padding(.top, 6)
-            }
-            .font(.system(size: 12, weight: .medium))
         }
         .padding(20)
         .frame(width: 480)
         .onAppear {
             sessionBox.triggerStart = {
-                if !isRunning {
+                if supportsBrowserOAuth, !isRunning {
                     Task { await beginBrowserOAuth() }
                 }
             }
-            Task { await beginBrowserOAuth() }
+            if supportsBrowserOAuth {
+                Task { await beginBrowserOAuth() }
+            } else {
+                applyUnsupportedProviderStatus()
+            }
+        }
+    }
+
+    private func applyUnsupportedProviderStatus() {
+        switch providerKind {
+        case .chatgpt, .geminiAntigravity:
+            statusText = "Скоро"
+            errorMessage = "Подключение этого провайдера появится в следующем шаге"
+        default:
+            statusText = "Недоступно"
+            errorMessage = "Провайдер пока не подключён"
         }
     }
 
     private func beginBrowserOAuth() async {
-        guard !isRunning else { return }
+        guard supportsBrowserOAuth, !isRunning else { return }
         sessionBox.cancelCurrent()
 
         isRunning = true
@@ -187,7 +223,9 @@ private struct BrowserAuthView: View {
         let session = GrokOAuthSession()
         sessionBox.current = session
 
-        let result = await GrokOAuthService.startBrowserLogin(
+        let result = await ProviderBrowserAuth.start(
+            providerId: providerId,
+            kind: providerKind,
             configStore: manager.configStore,
             session: session,
             onOpenURL: { url in
@@ -208,14 +246,15 @@ private struct BrowserAuthView: View {
 
         switch result {
         case .success(let tokens):
-            statusText = "Вход выполнен\(tokens.email.map { " (\($0))" } ?? "")! Загружаем лимиты..."
+            let emailSuffix = tokens?.email.map { " (\($0))" } ?? ""
+            statusText = "Вход выполнен\(emailSuffix)! Загружаем лимиты..."
             await manager.refreshGrokCookieStatus()
-            await manager.refreshProvider("grok")
-            if case .connected = manager.states["grok"] {
-                statusText = "Готово! Подписка Grok подключена."
+            await manager.refreshProvider(providerId)
+            if case .connected = manager.states[providerId] {
+                statusText = "Готово! Подписка \(providerName) подключена."
                 try? await Task.sleep(nanoseconds: 450_000_000)
                 onClose()
-            } else if case .error(let msg) = manager.states["grok"] {
+            } else if case .error(let msg) = manager.states[providerId] {
                 errorMessage = "Токен получен, но проверка лимитов вернула: \(msg)"
                 statusText = "Проверьте подписку и попробуйте снова"
             } else {
@@ -225,19 +264,6 @@ private struct BrowserAuthView: View {
         case .failure(let error):
             statusText = "Вход не завершён"
             errorMessage = error.localizedDescription
-        }
-    }
-
-    private func applyManualInput() async {
-        fallbackMessage = nil
-        if let err = await manager.applyManualGrokCookieInput(curlOrCookieInput) {
-            fallbackSuccess = false
-            fallbackMessage = err
-        } else {
-            fallbackSuccess = true
-            fallbackMessage = "Готово! Лимиты Grok обновлены."
-            try? await Task.sleep(nanoseconds: 400_000_000)
-            onClose()
         }
     }
 }

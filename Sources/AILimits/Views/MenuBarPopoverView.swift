@@ -62,7 +62,7 @@ public struct MenuBarPopoverView: View {
                                 state: manager.states[provider.id] ?? .needsAuth,
                                 showRemaining: manager.settings.showRemainingPercent,
                                 compact: false,
-                                onAuthenticate: { manager.onOpenWebAuth?() },
+                                onAuthenticate: { manager.onOpenWebAuth?(provider.id) },
                                 onRefresh: { Task { await manager.refreshProvider(provider.id) } },
                                 onOpenSettings: { manager.onOpenSettings?() }
                             )
