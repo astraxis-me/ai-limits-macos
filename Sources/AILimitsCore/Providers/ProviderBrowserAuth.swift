@@ -60,7 +60,7 @@ public enum ProviderBrowserAuth {
       case .failure(let error):
         return .failure(error)
       }
-    case .customHTTP, .customScript:
+    case .claude, .customHTTP, .customScript:
       return .failure(
         NSError(
           domain: "ProviderBrowserAuth",

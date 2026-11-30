@@ -228,6 +228,11 @@ public final class UsageManager: ObservableObject {
         }
     }
 
+    public func moveProviders(from source: IndexSet, to destination: Int) {
+        settings.providers.move(fromOffsets: source, toOffset: destination)
+        saveSettings()
+    }
+
     public func clearGrokSession() async {
         GrokOAuthService.clearTokens(in: configStore)
         await GrokWebFetcher.shared.clearGrokSessionCookies()

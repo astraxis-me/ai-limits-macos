@@ -102,7 +102,7 @@ private struct BrowserAuthView: View {
         switch providerKind {
         case .grok, .chatgpt, .geminiAntigravity:
             return true
-        default:
+        case .claude, .customHTTP, .customScript:
             return false
         }
     }
@@ -115,6 +115,8 @@ private struct BrowserAuthView: View {
             return "Вход через браузер по умолчанию для аккаунта ChatGPT / Codex."
         case .geminiAntigravity:
             return "Вход через браузер по умолчанию для Gemini / Antigravity."
+        case .claude:
+            return "Claude пока в планах — вход через браузер появится позже."
         default:
             return "Настройте подключение в параметрах провайдера."
         }

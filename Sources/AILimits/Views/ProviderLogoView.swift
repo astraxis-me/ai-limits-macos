@@ -28,6 +28,7 @@ public struct ProviderLogoView: View {
         case .grok: return "logo-grok"
         case .chatgpt: return "logo-chatgpt"
         case .geminiAntigravity: return "logo-gemini"
+        case .claude: return "logo-claude"
         case .customHTTP, .customScript: return nil
         }
     }

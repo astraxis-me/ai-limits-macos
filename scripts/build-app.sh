@@ -55,6 +55,7 @@ chmod +x "${MACOS_DIR}/AILimits"
 LOGO_SRC="${ROOT_DIR}/Sources/AILimits/Resources/Logos"
 if [[ -d "${LOGO_SRC}" ]]; then
     cp -f "${LOGO_SRC}"/logo-*.png "${RESOURCES_DIR}/" 2>/dev/null || true
+    echo "▶ Логотипы: $(ls "${RESOURCES_DIR}"/logo-*.png 2>/dev/null | wc -l | tr -d ' ') файлов"
 fi
 # Also keep SPM bundle next to binary as a fallback.
 BIN_DIR="$(dirname "${BIN_PATH}")"

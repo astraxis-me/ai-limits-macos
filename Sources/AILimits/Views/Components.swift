@@ -227,7 +227,7 @@ public struct ProviderCardView: View {
         switch config.kind {
         case .grok, .chatgpt, .geminiAntigravity:
             return true
-        default:
+        case .claude, .customHTTP, .customScript:
             return false
         }
     }
@@ -408,6 +408,8 @@ public struct ProviderCardView: View {
             return "Требуется вход в ChatGPT"
         case .geminiAntigravity:
             return "Требуется вход в Gemini"
+        case .claude:
+            return "Claude пока в планах"
         default:
             return "Требуется настройка"
         }

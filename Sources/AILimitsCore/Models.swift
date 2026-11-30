@@ -86,6 +86,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable {
     case grok
     case chatgpt
     case geminiAntigravity
+    case claude
     case customHTTP
     case customScript
 
@@ -94,6 +95,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable {
         case .grok: return "Grok (xAI)"
         case .chatgpt: return "ChatGPT / Codex"
         case .geminiAntigravity: return "Gemini / Antigravity"
+        case .claude: return "Claude (Anthropic)"
         case .customHTTP: return "Свой HTTP API"
         case .customScript: return "Свой скрипт / CLI"
         }
@@ -231,6 +233,14 @@ public struct ProviderConfig: Codable, Identifiable, Equatable, Sendable {
                 isEnabled: true,
                 accentHex: "#A855F7",
                 symbolName: "globe.americas.fill"
+            ),
+            ProviderConfig(
+                id: "claude",
+                name: "Claude",
+                kind: .claude,
+                isEnabled: false,
+                accentHex: "#D97757",
+                symbolName: "brain.head.profile"
             )
         ]
     }

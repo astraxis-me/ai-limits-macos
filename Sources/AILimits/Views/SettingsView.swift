@@ -36,6 +36,11 @@ public struct SettingsView: View {
                 List(selection: $selectedProviderId) {
                     ForEach(manager.settings.providers) { provider in
                         HStack(spacing: 8) {
+                            Image(systemName: "line.3.horizontal")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                                .help("Перетащите, чтобы изменить порядок")
+
                             ProviderLogoView(config: provider, size: 15)
                                 .frame(width: 18, height: 18)
                             VStack(alignment: .leading, spacing: 1) {
@@ -57,6 +62,9 @@ public struct SettingsView: View {
                         .tag(provider.id)
                         .padding(.vertical, 3)
                     }
+                    .onMove { source, destination in
+                        manager.moveProviders(from: source, to: destination)
+                    }
                 }
                 .listStyle(.sidebar)
 
@@ -74,7 +82,14 @@ public struct SettingsView: View {
 
                     Spacer()
                 }
-                .padding(10)
+                .padding(.horizontal, 10)
+                .padding(.top, 8)
+
+                Text("Перетащите строки ⋮⋮ чтобы поменять порядок в виджете и трее.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 10)
             }
             .frame(width: 245)
 
@@ -287,6 +302,11 @@ private struct ProviderDetailPane: View {
                 chatgptSection
             case .geminiAntigravity:
                 geminiSection
+            case .claude:
+                plannedSection(
+                    title: "Claude — скоро",
+                    description: "Слот готов. Когда подпишетесь, здесь появится вход через браузер и лимиты Anthropic (5ч / неделя). Пока можно держать выключенным или включить — в виджете будет пометка «Скоро»."
+                )
             case .customHTTP:
                 customHTTPSection
             case .customScript:
