@@ -56,6 +56,41 @@ struct AILimitsTests {
         #expect(snapshot.extraWindows.first?.title == "Баланс")
     }
 
+    @Test("Parse OAuth billing config.creditUsagePercent + productUsage")
+    func testOAuthBillingConfigCreditUsage() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let json: [String: Any] = [
+            "config": [
+                "currentPeriod": [
+                    "type": "USAGE_PERIOD_TYPE_WEEKLY",
+                    "start": "2026-11-24T07:49:12.926+00:00",
+                    "end": "2026-12-01T07:49:12.926+00:00"
+                ],
+                "creditUsagePercent": 71.0,
+                "productUsage": [
+                    ["product": "GrokBot", "usagePercent": 59.0],
+                    ["product": "Cursor", "usagePercent": 11.0]
+                ],
+                "isUnifiedBillingUser": true,
+                "prepaidBalance": ["val": 0],
+                "billingPeriodEnd": "2026-12-01T07:49:12.926+00:00"
+            ]
+        ]
+        let snapshot = try #require(
+            GrokParsers.parseACPBillingPayload(
+                jsonObject: json,
+                identity: GrokCLIIdentity(email: "user@x.ai", authMode: "oauth"),
+                rawJSON: "{}",
+                sourceLabel: "Grok OAuth",
+                now: now
+            )
+        )
+        #expect(snapshot.accountLabel == "user@x.ai")
+        #expect(abs((snapshot.weekly?.usedPercent ?? -1) - 71.0) < 0.01)
+        #expect(snapshot.weekly?.resetsAt != nil)
+        #expect(snapshot.extraWindows.contains(where: { $0.title.contains("GrokBot") || $0.id.contains("grokbot") }))
+    }
+
     @Test("Parse ACP billing legacy monthlyLimit and empty payload")
     func testACPBillingLegacyMonthlyAndEmpty() throws {
         let legacy: [String: Any] = [

@@ -39,17 +39,48 @@ public enum GrokParsers {
         now: Date = Date()
     ) -> UsageSnapshot? {
         guard let rootDict = jsonObject as? [String: Any] else { return nil }
-        let root = (rootDict["result"] as? [String: Any]) ?? rootDict
+        // OAuth billing (`cli-chat-proxy…/v1/billing`) wraps payload in `config`;
+        // ACP CLI wraps it in `result`.
+        let root = (rootDict["result"] as? [String: Any])
+            ?? (rootDict["config"] as? [String: Any])
+            ?? rootDict
 
         let planName = firstString(in: root, keys: [
             "subscription_tier", "subscriptionTier", "tier", "plan", "plan_name", "planName"
         ]) ?? JSONPathExtractor.extractString(from: root, path: "subscription.tier")
+            ?? (root["isUnifiedBillingUser"] as? Bool == true ? "Unified" : nil)
 
         var fiveHour: LimitWindow?
         var weekly: LimitWindow?
         var extra: [LimitWindow] = []
 
         var candidates: [(name: String?, dict: [String: Any])] = []
+
+        // Unified OAuth credits window: creditUsagePercent + currentPeriod
+        if let creditPct = firstDouble(in: root, keys: ["creditUsagePercent", "credit_usage_percent"]),
+           weekly == nil {
+            let period = (root["currentPeriod"] as? [String: Any]) ?? [:]
+            let periodType = firstString(in: period, keys: ["type", "period_type", "periodType"]) ?? "WEEKLY"
+            let endDate = firstDate(
+                in: period,
+                keys: ["end", "endsAt", "ends_at", "resetsAt", "reset_at"],
+                now: now
+            ) ?? firstDate(in: root, keys: ["billingPeriodEnd", "billing_period_end"], now: now)
+            let kind = classifyWindowKind(label: periodType, windowSeconds: nil)
+            let window = LimitWindow(
+                id: "oauth-credit-usage",
+                title: kind == .fiveHour ? "5ч" : "Неделя",
+                kind: kind == .fiveHour ? .fiveHour : .weekly,
+                usedPercent: creditPct,
+                resetsAt: endDate,
+                windowSeconds: kind == .fiveHour ? 18_000 : 604_800
+            )
+            if kind == .fiveHour {
+                fiveHour = window
+            } else {
+                weekly = window
+            }
+        }
 
         for key in ["periods", "usage_periods", "usagePeriods", "windows", "rate_limits", "rateLimits"] {
             if let arr = root[key] as? [[String: Any]] {
@@ -338,7 +369,9 @@ public enum GrokParsers {
         let remainingVal = firstDouble(in: dict, keys: ["remaining", "remaining_value", "remainingValue", "left"])
 
         if let explicitUsedPct = firstDouble(in: dict, keys: [
-            "used_percent", "usedPercent", "used_percentage", "usedPercentage", "utilization", "percent_used"
+            "used_percent", "usedPercent", "used_percentage", "usedPercentage",
+            "usagePercent", "usage_percent", "creditUsagePercent", "credit_usage_percent",
+            "utilization", "percent_used"
         ]) {
             // Normalize 0...1 fraction if small and <= 1? Be careful: 1% is 1.0, so only treat keys named utilization < 1 if <= 1 and fractional
             if explicitUsedPct > 0 && explicitUsedPct < 1.0 && dict["utilization"] != nil {
@@ -363,7 +396,9 @@ public enum GrokParsers {
             "resets_at", "resetsAt", "reset_at", "resetAt", "period_end", "periodEnd", "end_time", "endTime", "next_reset", "waitTimeSeconds"
         ], now: now)
 
-        let rawLabel = firstString(in: dict, keys: ["title", "label", "name", "period_type", "periodType", "kind", "type"]) ?? fallbackName
+        let rawLabel = firstString(in: dict, keys: [
+            "title", "label", "name", "product", "period_type", "periodType", "kind", "type"
+        ]) ?? fallbackName
         let kind = classifyWindowKind(label: rawLabel, windowSeconds: windowSeconds)
         let title: String
         switch kind {
@@ -394,10 +429,11 @@ public enum GrokParsers {
 
     private static func parsePrepaidBalance(from root: [String: Any]) -> LimitWindow? {
         if let balanceDict = (root["prepaid_balance"] as? [String: Any]) ?? (root["prepaidBalance"] as? [String: Any]) {
-            let remaining = firstDouble(in: balanceDict, keys: ["remaining", "balance", "amount", "available"])
+            let remaining = firstDouble(in: balanceDict, keys: ["remaining", "balance", "amount", "available", "val", "value"])
             let total = firstDouble(in: balanceDict, keys: ["total", "initial", "limit"])
             let unit = firstString(in: balanceDict, keys: ["currency", "unit"]) ?? "$"
-            if let remaining {
+            // Skip empty prepaid objects like {"val":0} with no total — not a useful limit row.
+            if let remaining, total != nil || remaining > 0 {
                 let usedPct: Double
                 if let total, total > 0 {
                     usedPct = ((total - remaining) / total) * 100.0
@@ -457,10 +493,11 @@ public enum GrokParsers {
 
     private static func classifyWindowKind(label: String, windowSeconds: Int?) -> LimitWindowKind {
         let lower = label.lowercased()
-        if lower.contains("week") || lower.contains("7d") || lower.contains("нед") {
+        if lower.contains("week") || lower.contains("7d") || lower.contains("нед") || lower.contains("usage_period_type_weekly") {
             return .weekly
         }
-        if lower.contains("5h") || lower.contains("five") || lower.contains("5_hour") || lower.contains("5 ч") || lower.contains("5ч") {
+        if lower.contains("5h") || lower.contains("five") || lower.contains("5_hour") || lower.contains("5 ч") || lower.contains("5ч")
+            || lower.contains("usage_period_type_five") {
             return .fiveHour
         }
         if let windowSeconds {
