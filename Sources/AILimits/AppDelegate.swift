@@ -39,6 +39,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             } else {
                 settingsWindowController.show()
             }
+            // Check GitHub Releases for a newer build (silent if up to date).
+            await AppUpdater.shared.checkOnLaunchIfNeeded()
         }
     }
 

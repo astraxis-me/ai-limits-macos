@@ -4,6 +4,7 @@ import AILimitsCore
 
 public struct SettingsView: View {
     @ObservedObject public var manager: UsageManager
+    @ObservedObject private var updater = AppUpdater.shared
     @State private var selectedProviderId: String? = "grok"
     @State private var showAddProviderSheet = false
 
@@ -175,6 +176,35 @@ public struct SettingsView: View {
                         .frame(width: 42, alignment: .trailing)
                 }
                 Text("Действует на меню в трее и на виджет на рабочем столе.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Версия приложения") {
+                HStack {
+                    Text("Текущая версия")
+                    Spacer()
+                    Text(AppVersion.current)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Button {
+                    Task { await updater.checkForUpdates(interactive: true) }
+                } label: {
+                    if updater.isChecking || updater.isInstalling {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Label("Проверить обновления", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                }
+                .disabled(updater.isChecking || updater.isInstalling)
+                if let msg = updater.lastMessage {
+                    Text(msg)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text("Обновления ставятся автоматически в /Applications с GitHub Releases.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

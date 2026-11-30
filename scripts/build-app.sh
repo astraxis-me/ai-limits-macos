@@ -17,6 +17,15 @@ for arg in "$@"; do
     esac
 done
 
+VERSION="$(tr -d '[:space:]' < "${ROOT_DIR}/VERSION")"
+if [[ -z "${VERSION}" ]]; then
+    echo "Ошибка: пустой файл VERSION"
+    exit 1
+fi
+# Build number = digits only from version + date stamp for uniqueness
+BUILD_NUMBER="$(echo "${VERSION}" | tr -cd '0-9')"
+BUILD_NUMBER="${BUILD_NUMBER:-1}"
+
 if [[ -z "${SDKROOT:-}" ]] && [[ ! -d "/Applications/Xcode.app" ]]; then
     if [[ -d "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk" ]]; then
         export SDKROOT="/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
@@ -28,7 +37,7 @@ if [[ -n "${SWIFTPM_SANDBOX_CACHE:-}" ]]; then
     EXTRA_SWIFT_FLAGS+=(--disable-sandbox --cache-path /tmp/swiftpm-cache --config-path /tmp/swiftpm-config --security-path /tmp/swiftpm-security)
 fi
 
-echo "▶ Сборка release-бинарника AI Limits..."
+echo "▶ Сборка release-бинарника AI Limits ${VERSION} (build ${BUILD_NUMBER})..."
 swift build -c release ${EXTRA_SWIFT_FLAGS[@]+"${EXTRA_SWIFT_FLAGS[@]}"}
 
 BIN_PATH="$(swift build -c release ${EXTRA_SWIFT_FLAGS[@]+"${EXTRA_SWIFT_FLAGS[@]}"} --show-bin-path)/AILimits"
@@ -68,7 +77,7 @@ shopt -u nullglob
 echo "▶ Генерация иконки AppIcon.icns..."
 swift "${SCRIPT_DIR}/generate-icon.swift" "${RESOURCES_DIR}/AppIcon.icns"
 
-cat > "${CONTENTS_DIR}/Info.plist" << 'EOF'
+cat > "${CONTENTS_DIR}/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -90,15 +99,19 @@ cat > "${CONTENTS_DIR}/Info.plist" << 'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>${BUILD_NUMBER}</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>AILimitsUpdateGitHubOwner</key>
+    <string>astraxis-me</string>
+    <key>AILimitsUpdateGitHubRepo</key>
+    <string>ai-limits-macos</string>
 </dict>
 </plist>
 EOF
@@ -111,10 +124,14 @@ codesign --verify --deep --strict "${STAGE_APP}"
 if [[ "${TARGET_MODE}" == "dist" ]]; then
     DIST_DIR="${ROOT_DIR}/dist"
     APP_DIR="${DIST_DIR}/${APP_NAME}"
+    ZIP_PATH="${DIST_DIR}/AI-Limits-macOS.zip"
     mkdir -p "${DIST_DIR}"
-    rm -rf "${APP_DIR}"
+    rm -rf "${APP_DIR}" "${ZIP_PATH}"
     ditto --norsrc "${STAGE_APP}" "${APP_DIR}"
+    # Zip keeps .app bundle intact for GitHub Releases + in-app updater.
+    ditto -c -k --sequesterRsrc --keepParent "${APP_DIR}" "${ZIP_PATH}"
     echo "✅ Готово: ${APP_DIR}"
+    echo "✅ Архив:  ${ZIP_PATH}"
 else
     APP_DIR="/Applications/${APP_NAME}"
     pkill -x AILimits 2>/dev/null || true
@@ -123,5 +140,5 @@ else
     xattr -cr "${APP_DIR}"
     codesign --force --deep --sign - "${APP_DIR}"
     codesign --verify --deep --strict "${APP_DIR}"
-    echo "✅ Установлено: ${APP_DIR}"
+    echo "✅ Установлено: ${APP_DIR} (v${VERSION})"
 fi

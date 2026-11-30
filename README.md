@@ -1,50 +1,65 @@
-# AI Limits — macOS виджет и меню-бар лимитов ИИ-агентов
+# AI Limits for macOS
 
-Нативное приложение для macOS (меню-бар + полупрозрачный виджет на рабочем столе), которое показывает 5-часовые и недельные лимиты подписочных ИИ-сервисов.
+Меню-бар + виджет на рабочем столе: лимиты **Grok**, **ChatGPT / Codex**, **Antigravity** (Gemini Models). Вход через браузер, без обязательного CLI.
 
-## Сборка и запуск
+**Репозиторий:** [astraxis-me/ai-limits-macos](https://github.com/astraxis-me/ai-limits-macos)  
+**Релизы:** [Releases](https://github.com/astraxis-me/ai-limits-macos/releases)
+
+## Установка (для всех)
+
+Одна команда — скачает последний релиз и поставит в `/Applications`:
 
 ```bash
-./scripts/build-app.sh
-open "/Applications/AI Limits.app"
+curl -fsSL https://raw.githubusercontent.com/astraxis-me/ai-limits-macos/main/scripts/install.sh | bash
 ```
 
-Приложение — утилита в строке меню (`LSUIElement`). Виджет можно перетаскивать по рабочему столу; положение запоминается. По умолчанию виджет под окнами; **закрепить поверх окон** можно кнопкой булавки в заголовке виджета.
+Или скачайте `AI-Limits-macOS.zip` со страницы [Releases](https://github.com/astraxis-me/ai-limits-macos/releases), распакуйте и перетащите **AI Limits.app** в «Программы».
 
-## Подключение провайдеров (браузер по умолчанию)
+При первом запуске macOS может спросить про неизвестного разработчика — **Системные настройки → Конфиденциальность и безопасность → Всё равно открыть** (сборка с ad-hoc подписью).
 
-Установка CLI **не требуется**. На карточке провайдера или в **Настройках** нажмите **«Подключить»** / **«Войти в браузере»** — откроется страница входа в вашем браузере по умолчанию, приложение примет OAuth-callback на `localhost` и подтянет лимиты.
+## Обновления
 
-| Провайдер | Вход | Лимиты |
-|-----------|------|--------|
-| **Grok (xAI)** | OAuth на `auth.x.ai` (SuperGrok / X Premium+) | 5ч + неделя |
-| **ChatGPT / Codex** | OAuth OpenAI / ChatGPT | 5ч + неделя (`wham/usage`) |
-| **Gemini / Antigravity** | OAuth Google / Antigravity Cloud Code | 5ч + неделя (`retrieveUserQuotaSummary`) |
+Приложение само проверяет GitHub Releases (раз в ~12 часов и по кнопке):
 
-### Grok
+- **Трей** → иконка ↻  
+- **Настройки → Версия приложения → Проверить обновления**
 
-1. **Подключить** → браузер → войдите в аккаунт xAI.
-2. В **Настройках → Grok** можно **Выйти** или в разделе «Дополнительно» — резервный Cookie / CLI (`~/.grok`), если OAuth недоступен.
+Новая версия скачивается и **заменяет** `/Applications/AI Limits.app`, затем приложение перезапускается.
 
-### ChatGPT / Codex
+## Возможности
 
-1. **Подключить** → браузер → подтвердите вход ChatGPT.
-2. Если уже есть `~/.codex/auth.json` от Codex CLI, виджет может использовать его при обновлении.
+| Провайдер | Вход | Что показывается |
+|-----------|------|------------------|
+| Grok | OAuth xAI | Недельный пул (X Subscription) |
+| ChatGPT / Codex | OAuth ChatGPT | 5ч + неделя |
+| Antigravity | OAuth Google | Квоты Gemini Models (5ч + неделя) |
+| Claude | — | Слот «Скоро» |
 
-### Gemini / Antigravity
+- Прозрачное стекло в трее и на виджете  
+- Выбор %, какой провайдер в строке меню  
+- Порядок провайдеров перетаскиванием в настройках  
+- Виджет: перетаскивание, компактный режим, поверх окон / на столе  
 
-1. **Подключить** → браузер → вход Google для Antigravity.
-2. Квоты Gemini Models через Antigravity API.
+## Сборка из исходников
 
-## Свои провайдеры
+Требования: macOS 14+, Swift 5.10 / Command Line Tools (или Xcode).
 
-В **Настройки → Провайдеры → Добавить свой**:
+```bash
+./scripts/build-app.sh --install   # → /Applications/AI Limits.app
+./scripts/build-app.sh --dist      # → dist/AI Limits.app + AI-Limits-macOS.zip
+```
 
-- **HTTP JSON API** — URL, заголовки, JSONPath к полям 5ч и недели.
-- **Свой скрипт** — команда `zsh`, в `stdout` JSON с полями `fiveHour` / `weekly` (см. пример в настройках).
+Версия берётся из файла [`VERSION`](VERSION).
 
-## Виджет
+## Публикация релиза (maintainers)
 
-- Перетаскивание за заголовок; координаты сохраняются.
-- Режим «на рабочем столе» vs «поверх всех окон» — булавка.
-- Прозрачность и автообновление — в настройках.
+```bash
+# 1) bump VERSION + CHANGELOG.md
+# 2) commit & push
+./scripts/release.sh               # сборка zip + gh release create
+```
+
+## Лицензия
+
+Используйте свободно для личных и рабочих нужд. Токены OAuth хранятся локально в  
+`~/Library/Application Support/AILimits/` и **не** попадают в репозиторий.

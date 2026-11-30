@@ -77,6 +77,15 @@ public struct MenuBarPopoverView: View {
                 Spacer()
 
                 Button {
+                    Task { await AppUpdater.shared.checkForUpdates(interactive: true) }
+                } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .buttonStyle(.plain)
+                .help("Проверить обновления")
+
+                Button {
                     manager.onOpenSettings?()
                 } label: {
                     Label("Настройки", systemImage: "gearshape")
