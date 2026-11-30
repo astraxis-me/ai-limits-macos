@@ -94,7 +94,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable {
         switch self {
         case .grok: return "Grok (xAI)"
         case .chatgpt: return "ChatGPT / Codex"
-        case .geminiAntigravity: return "Gemini / Antigravity"
+        case .geminiAntigravity: return "Antigravity (Gemini Models)"
         case .claude: return "Claude (Anthropic)"
         case .customHTTP: return "Свой HTTP API"
         case .customScript: return "Свой скрипт / CLI"
@@ -228,7 +228,8 @@ public struct ProviderConfig: Codable, Identifiable, Equatable, Sendable {
             ),
             ProviderConfig(
                 id: "gemini-antigravity",
-                name: "Gemini / Antigravity",
+                // Quotas come from Antigravity (Gemini Models group), not Google AI Studio.
+                name: "Antigravity",
                 kind: .geminiAntigravity,
                 isEnabled: true,
                 accentHex: "#A855F7",

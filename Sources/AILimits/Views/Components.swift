@@ -407,7 +407,7 @@ public struct ProviderCardView: View {
         case .chatgpt:
             return "Требуется вход в ChatGPT"
         case .geminiAntigravity:
-            return "Требуется вход в Gemini"
+            return "Требуется вход в Antigravity"
         case .claude:
             return "Claude пока в планах"
         default:
@@ -422,19 +422,20 @@ public struct ProviderCardView: View {
             ProgressView()
                 .controlSize(.mini)
         case .connected:
-            Circle()
-                .fill(Color(hex: "#10B981"))
-                .frame(width: 7, height: 7)
+            // Connected is obvious from the bars — no green "status light".
+            EmptyView()
         case .needsAuth:
             Circle()
                 .fill(Color.orange)
                 .frame(width: 7, height: 7)
+                .help("Нужен вход")
         case .error:
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.system(size: 11))
                 .foregroundStyle(.orange)
+                .help("Ошибка обновления")
         case .planned:
-            Text("План")
+            Text("Скоро")
                 .font(.system(size: 9.5, weight: .medium))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 5)

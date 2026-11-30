@@ -46,19 +46,24 @@ public final class ConfigStore: @unchecked Sendable {
         }
         // Ensure built-in providers remain available if missing (e.g. new Claude slot).
         let existingIds = Set(decoded.providers.map(\.id))
-        var addedBuiltin = false
+        var mutated = false
         for builtin in ProviderConfig.defaultProviders() where !existingIds.contains(builtin.id) {
             decoded.providers.append(builtin)
-            addedBuiltin = true
+            mutated = true
         }
-        if addedBuiltin {
-            // Persist merge so the new slot survives and shows up in settings immediately.
+        // Keep Antigravity display name in sync (quotas are from Antigravity, not AI Studio).
+        if let idx = decoded.providers.firstIndex(where: { $0.id == "gemini-antigravity" }),
+           decoded.providers[idx].name == "Gemini / Antigravity" || decoded.providers[idx].name == "Gemini" {
+            decoded.providers[idx].name = "Antigravity"
+            mutated = true
+        }
+        if mutated {
             do {
                 try ensureDirectory()
                 let data = try encoder.encode(decoded)
                 try data.write(to: configURL, options: [.atomic])
             } catch {
-                // Best-effort; in-memory list still includes the builtin.
+                // Best-effort; in-memory list still includes the update.
             }
         }
         return decoded

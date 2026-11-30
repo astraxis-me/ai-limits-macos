@@ -114,7 +114,7 @@ private struct BrowserAuthView: View {
         case .chatgpt:
             return "Вход через браузер по умолчанию для аккаунта ChatGPT / Codex."
         case .geminiAntigravity:
-            return "Вход через браузер по умолчанию для Gemini / Antigravity."
+            return "Вход через браузер для Antigravity (квоты Gemini Models)."
         case .claude:
             return "Claude пока в планах — вход через браузер появится позже."
         default:
