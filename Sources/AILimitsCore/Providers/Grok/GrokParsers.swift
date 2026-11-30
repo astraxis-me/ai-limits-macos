@@ -48,7 +48,8 @@ public enum GrokParsers {
         let planName = firstString(in: root, keys: [
             "subscription_tier", "subscriptionTier", "tier", "plan", "plan_name", "planName"
         ]) ?? JSONPathExtractor.extractString(from: root, path: "subscription.tier")
-            ?? (root["isUnifiedBillingUser"] as? Bool == true ? "Unified" : nil)
+            // xAI flag for The X Subscription shared weekly pool (Grok + Cursor).
+            ?? (root["isUnifiedBillingUser"] as? Bool == true ? "X Subscription" : nil)
 
         var fiveHour: LimitWindow?
         var weekly: LimitWindow?
@@ -572,6 +573,9 @@ public enum GrokParsers {
         if lower.contains("supergrok_heavy") || lower.contains("heavy") { return "SuperGrok Heavy" }
         if lower.contains("supergrok") || lower == "super" { return "SuperGrok" }
         if lower.contains("premium_plus") { return "X Premium+" }
+        if lower == "unified" || lower.contains("x subscription") || lower.contains("the x") {
+            return "X Subscription"
+        }
         if lower.contains("premium") { return "Premium" }
         if lower == "free" { return "Free" }
         return trimmed

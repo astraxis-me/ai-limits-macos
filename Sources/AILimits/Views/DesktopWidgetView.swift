@@ -11,11 +11,11 @@ public struct DesktopWidgetView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: manager.settings.compactWidget ? 8 : 12) {
-            // Drag-anywhere header
+            // Drag header — grab the ≡ / title area to move the widget
             HStack(spacing: 8) {
-                Image(systemName: "gauge.with.dots.needle.67percent")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color(hex: "#0284C7"))
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.secondary)
 
                 Text("AI Лимиты")
                     .font(.system(size: 14, weight: .semibold))
@@ -75,8 +75,10 @@ public struct DesktopWidgetView: View {
                     .transition(.opacity)
                 }
             }
-            .padding(.vertical, 2)
-            .contentShape(Rectangle())
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(WindowDragHandle())
+            .help("Перетащите за заголовок")
 
             if manager.enabledProviders.isEmpty {
                 VStack(spacing: 6) {

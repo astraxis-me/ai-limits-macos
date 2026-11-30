@@ -8,9 +8,9 @@ private final class DraggableNonActivatingPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// Hosting view that allows window drag from non-control chrome (buttons still receive clicks).
 private final class WidgetHostingView: NSHostingView<DesktopWidgetView> {
     override var mouseDownCanMoveWindow: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 @MainActor
@@ -19,6 +19,7 @@ public final class FloatingWidgetController: NSObject, NSWindowDelegate {
     private var panel: DraggableNonActivatingPanel?
     private var hostingView: WidgetHostingView?
     private var cancellables: Set<AnyCancellable> = []
+    private var isDragging = false
 
     public init(manager: UsageManager) {
         self.manager = manager
@@ -41,11 +42,10 @@ public final class FloatingWidgetController: NSObject, NSWindowDelegate {
             ensurePanel()
             guard let panel else { return }
             updateLevel(for: panel)
-            // NSVisualEffectView ignores SwiftUI .opacity — drive the panel alpha instead.
             panel.alphaValue = max(0.35, min(1.0, manager.settings.widgetOpacity))
-            if !panel.isVisible {
-                panel.orderFront(nil)
-            }
+            // Desktop-pinned panels often sit under Finder and never receive drags.
+            // Keep them frontmost within their level so clicks/drags hit the widget.
+            panel.orderFront(nil)
             resizeToFit()
         } else {
             panel?.orderOut(nil)
@@ -58,6 +58,7 @@ public final class FloatingWidgetController: NSObject, NSWindowDelegate {
         let widgetView = DesktopWidgetView(manager: manager)
         let hosting = WidgetHostingView(rootView: widgetView)
         hosting.wantsLayer = true
+        hosting.layer?.backgroundColor = NSColor.clear.cgColor
 
         let initialSize = hosting.fittingSize
         let origin = initialOrigin(size: initialSize)
@@ -78,6 +79,7 @@ public final class FloatingWidgetController: NSObject, NSWindowDelegate {
         p.hidesOnDeactivate = false
         p.delegate = self
         p.contentView = hosting
+        p.acceptsMouseMovedEvents = true
 
         self.panel = p
         self.hostingView = hosting
@@ -87,9 +89,11 @@ public final class FloatingWidgetController: NSObject, NSWindowDelegate {
     private func updateLevel(for panel: NSPanel) {
         switch manager.settings.widgetLevel {
         case .desktopPinned:
+            // Above desktop icons, below normal windows — but still clickable.
             let desktopLevel = Int(CGWindowLevelForKey(.desktopIconWindow)) + 1
             panel.level = NSWindow.Level(rawValue: desktopLevel)
-            panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+            // Drop `.stationary` — it fights user dragging on some macOS versions.
+            panel.collectionBehavior = [.canJoinAllSpaces, .ignoresCycle]
         case .floatingAboveWindows:
             panel.level = .floating
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -97,7 +101,7 @@ public final class FloatingWidgetController: NSObject, NSWindowDelegate {
     }
 
     private func resizeToFit() {
-        guard let panel, panel.isVisible, let hostingView else { return }
+        guard let panel, panel.isVisible, let hostingView, !isDragging else { return }
         hostingView.layoutSubtreeIfNeeded()
         let targetSize = hostingView.fittingSize
         guard targetSize.width > 10, targetSize.height > 10 else { return }
@@ -122,18 +126,32 @@ public final class FloatingWidgetController: NSObject, NSWindowDelegate {
     }
 
     private func clampedFrame(_ frame: NSRect) -> NSRect {
-        let screenFrame = (panel?.screen ?? NSScreen.main)?.visibleFrame
-            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let screen = panel?.screen ?? NSScreen.main
+        let screenFrame: NSRect
+        if manager.settings.widgetLevel == .desktopPinned {
+            screenFrame = screen?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        } else {
+            screenFrame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        }
         var result = frame
         result.origin.x = max(screenFrame.minX + 8, min(result.origin.x, screenFrame.maxX - result.width - 8))
         result.origin.y = max(screenFrame.minY + 8, min(result.origin.y, screenFrame.maxY - result.height - 8))
         return result
     }
 
+    public func windowWillMove(_ notification: Notification) {
+        isDragging = true
+    }
+
     public func windowDidMove(_ notification: Notification) {
         guard let panel else { return }
+        let clamped = clampedFrame(panel.frame)
+        if clamped.origin != panel.frame.origin {
+            panel.setFrameOrigin(clamped.origin)
+        }
         manager.settings.widgetOriginX = Double(panel.frame.origin.x)
         manager.settings.widgetOriginY = Double(panel.frame.origin.y)
         manager.configStore.saveSettings(manager.settings)
+        isDragging = false
     }
 }
