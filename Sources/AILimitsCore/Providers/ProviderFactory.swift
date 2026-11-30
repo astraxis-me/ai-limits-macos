@@ -1,0 +1,18 @@
+import Foundation
+
+public enum ProviderFactory {
+    public static func makeProvider(for config: ProviderConfig, configStore: ConfigStore) -> any UsageProvider {
+        switch config.kind {
+        case .grok:
+            return GrokProvider(config: config, configStore: configStore)
+        case .chatgpt:
+            return ChatGPTProvider(config: config)
+        case .geminiAntigravity:
+            return GeminiAntigravityProvider(config: config)
+        case .customHTTP:
+            return CustomHTTPProvider(config: config, configStore: configStore)
+        case .customScript:
+            return CustomScriptProvider(config: config)
+        }
+    }
+}

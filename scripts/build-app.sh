@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${ROOT_DIR}"
+
+TARGET_MODE="install"
+for arg in "$@"; do
+    case "${arg}" in
+        --dist) TARGET_MODE="dist" ;;
+        --install) TARGET_MODE="install" ;;
+        *)
+            echo "Использование: $0 [--install | --dist]"
+            exit 1
+            ;;
+    esac
+done
+
+if [[ -z "${SDKROOT:-}" ]] && [[ ! -d "/Applications/Xcode.app" ]]; then
+    if [[ -d "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk" ]]; then
+        export SDKROOT="/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
+    fi
+fi
+
+EXTRA_SWIFT_FLAGS=()
+if [[ -n "${SWIFTPM_SANDBOX_CACHE:-}" ]]; then
+    EXTRA_SWIFT_FLAGS+=(--disable-sandbox --cache-path /tmp/swiftpm-cache --config-path /tmp/swiftpm-config --security-path /tmp/swiftpm-security)
+fi
+
+echo "▶ Сборка release-бинарника AI Limits..."
+swift build -c release ${EXTRA_SWIFT_FLAGS[@]+"${EXTRA_SWIFT_FLAGS[@]}"}
+
+BIN_PATH="$(swift build -c release ${EXTRA_SWIFT_FLAGS[@]+"${EXTRA_SWIFT_FLAGS[@]}"} --show-bin-path)/AILimits"
+if [[ ! -f "${BIN_PATH}" ]]; then
+    echo "Ошибка: бинарник не найден по пути ${BIN_PATH}"
+    exit 1
+fi
+
+STAGE_DIR="$(mktemp -d /tmp/ai-limits-build.XXXXXX)"
+trap 'rm -rf "${STAGE_DIR}"' EXIT
+
+APP_NAME="AI Limits.app"
+STAGE_APP="${STAGE_DIR}/${APP_NAME}"
+CONTENTS_DIR="${STAGE_APP}/Contents"
+MACOS_DIR="${CONTENTS_DIR}/MacOS"
+RESOURCES_DIR="${CONTENTS_DIR}/Resources"
+
+mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
+
+cp "${BIN_PATH}" "${MACOS_DIR}/AILimits"
+chmod +x "${MACOS_DIR}/AILimits"
+
+echo "▶ Генерация иконки AppIcon.icns..."
+swift "${SCRIPT_DIR}/generate-icon.swift" "${RESOURCES_DIR}/AppIcon.icns"
+
+cat > "${CONTENTS_DIR}/Info.plist" << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>ru</string>
+    <key>CFBundleExecutable</key>
+    <string>AILimits</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.batyaos.ailimits</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>AI Limits</string>
+    <key>CFBundleDisplayName</key>
+    <string>AI Limits</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>
+EOF
+
+echo "▶ Очистка расширенных атрибутов и ad-hoc подпись приложения..."
+xattr -cr "${STAGE_APP}"
+codesign --force --deep --sign - "${STAGE_APP}"
+codesign --verify --deep --strict "${STAGE_APP}"
+
+if [[ "${TARGET_MODE}" == "dist" ]]; then
+    DIST_DIR="${ROOT_DIR}/dist"
+    APP_DIR="${DIST_DIR}/${APP_NAME}"
+    mkdir -p "${DIST_DIR}"
+    rm -rf "${APP_DIR}"
+    ditto --norsrc "${STAGE_APP}" "${APP_DIR}"
+    echo "✅ Готово: ${APP_DIR}"
+else
+    APP_DIR="/Applications/${APP_NAME}"
+    pkill -x AILimits 2>/dev/null || true
+    rm -rf "${APP_DIR}"
+    ditto --norsrc "${STAGE_APP}" "${APP_DIR}"
+    xattr -cr "${APP_DIR}"
+    codesign --force --deep --sign - "${APP_DIR}"
+    codesign --verify --deep --strict "${APP_DIR}"
+    echo "✅ Установлено: ${APP_DIR}"
+fi

@@ -1,0 +1,135 @@
+import Foundation
+
+public final class ConfigStore: @unchecked Sendable {
+    public let baseDirectoryURL: URL
+    private let configURL: URL
+    private let cacheURL: URL
+    private let secretsURL: URL
+    private let encoder: JSONEncoder
+    private let decoder: JSONDecoder
+    private let lock = NSLock()
+
+    public init(directoryURL: URL? = nil) {
+        let base: URL
+        if let directoryURL {
+            base = directoryURL
+        } else {
+            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+            base = appSupport.appendingPathComponent("AILimits", isDirectory: true)
+        }
+        self.baseDirectoryURL = base
+        self.configURL = base.appendingPathComponent("config.json")
+        self.cacheURL = base.appendingPathComponent("cache.json")
+        self.secretsURL = base.appendingPathComponent("secrets.json")
+
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        enc.dateEncodingStrategy = .iso8601
+        self.encoder = enc
+
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        self.decoder = dec
+    }
+
+    private func ensureDirectory() throws {
+        try FileManager.default.createDirectory(at: baseDirectoryURL, withIntermediateDirectories: true)
+    }
+
+    public func loadSettings() -> AppSettings {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let data = try? Data(contentsOf: configURL),
+              var decoded = try? decoder.decode(AppSettings.self, from: data) else {
+            return AppSettings()
+        }
+        // Ensure built-in providers remain available if missing
+        let existingIds = Set(decoded.providers.map(\.id))
+        for builtin in ProviderConfig.defaultProviders() where !existingIds.contains(builtin.id) {
+            decoded.providers.append(builtin)
+        }
+        return decoded
+    }
+
+    public func saveSettings(_ settings: AppSettings) {
+        lock.lock()
+        defer { lock.unlock() }
+        do {
+            try ensureDirectory()
+            let data = try encoder.encode(settings)
+            try data.write(to: configURL, options: [.atomic])
+        } catch {
+            // Best-effort persistence
+        }
+    }
+
+    public func loadCache() -> [String: UsageSnapshot] {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let data = try? Data(contentsOf: cacheURL),
+              let decoded = try? decoder.decode([String: UsageSnapshot].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }
+
+    public func saveCache(_ snapshots: [String: UsageSnapshot]) {
+        lock.lock()
+        defer { lock.unlock() }
+        do {
+            try ensureDirectory()
+            let data = try encoder.encode(snapshots)
+            try data.write(to: cacheURL, options: [.atomic])
+        } catch {
+            // Best-effort cache persistence
+        }
+    }
+
+    public func loadAllSecrets() -> [String: String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return loadSecretsLocked()
+    }
+
+    public func secret(for providerId: String) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        let value = loadSecretsLocked()[providerId]
+        if let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return value
+        }
+        return nil
+    }
+
+    public func setSecret(_ secret: String?, for providerId: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        var all = loadSecretsLocked()
+        if let secret, !secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            all[providerId] = secret.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            all.removeValue(forKey: providerId)
+        }
+        saveSecretsLocked(all)
+    }
+
+    private func loadSecretsLocked() -> [String: String] {
+        guard let data = try? Data(contentsOf: secretsURL),
+              let decoded = try? decoder.decode([String: String].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }
+
+    private func saveSecretsLocked(_ secrets: [String: String]) {
+        do {
+            try ensureDirectory()
+            let data = try encoder.encode(secrets)
+            try data.write(to: secretsURL, options: [.atomic])
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: secretsURL.path)
+        } catch {
+            // Best-effort secrets persistence
+        }
+    }
+}

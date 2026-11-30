@@ -1,0 +1,387 @@
+import Foundation
+import CommonCrypto
+import CryptoKit
+import Testing
+@testable import AILimitsCore
+
+@Suite("AI Limits Core Tests")
+struct AILimitsTests {
+    @Test("Parse ACP billing unified payload with 5h, weekly, and prepaid balance")
+    func testACPBillingUnifiedPayload() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let json: [String: Any] = [
+            "jsonrpc": "2.0",
+            "id": 2,
+            "result": [
+                "subscription_tier": "supergrok",
+                "periods": [
+                    [
+                        "period_type": "five_hour",
+                        "window_seconds": 18000,
+                        "used": 25,
+                        "limit": 100,
+                        "unit": "credits",
+                        "resets_at": "2023-11-14T23:13:20Z"
+                    ],
+                    [
+                        "period_type": "weekly",
+                        "window_seconds": 604800,
+                        "used_percent": 40.0,
+                        "resets_at": "2023-11-20T00:00:00Z"
+                    ]
+                ],
+                "prepaid_balance": [
+                    "remaining": 12.5,
+                    "total": 20.0,
+                    "currency": "$"
+                ]
+            ]
+        ]
+        let identity = GrokCLIIdentity(email: "user@example.com", teamId: "team-1", authMode: "oauth")
+        let snapshot = try #require(
+            GrokParsers.parseACPBillingPayload(
+                jsonObject: json,
+                identity: identity,
+                rawJSON: "{}",
+                now: now
+            )
+        )
+
+        #expect(snapshot.planName == "SuperGrok")
+        #expect(snapshot.accountLabel == "user@example.com")
+        #expect(abs((snapshot.fiveHour?.usedPercent ?? -1) - 25.0) < 0.01)
+        #expect(abs((snapshot.fiveHour?.remainingPercent ?? -1) - 75.0) < 0.01)
+        #expect(abs((snapshot.weekly?.usedPercent ?? -1) - 40.0) < 0.01)
+        #expect(abs((snapshot.weekly?.remainingPercent ?? -1) - 60.0) < 0.01)
+        #expect(snapshot.extraWindows.first?.title == "Баланс")
+    }
+
+    @Test("Parse ACP billing legacy monthlyLimit and empty payload")
+    func testACPBillingLegacyMonthlyAndEmpty() throws {
+        let legacy: [String: Any] = [
+            "monthlyLimit": 500,
+            "usage": ["totalUsed": 125]
+        ]
+        let snapshot = try #require(
+            GrokParsers.parseACPBillingPayload(jsonObject: legacy, identity: nil, rawJSON: "{}")
+        )
+        #expect(abs((snapshot.extraWindows.first?.usedPercent ?? -1) - 25.0) < 0.01)
+
+        let empty: [String: Any] = ["subscription_tier": "free"]
+        #expect(GrokParsers.parseACPBillingPayload(jsonObject: empty, identity: nil, rawJSON: "{}") == nil)
+    }
+
+    @Test("Parse grok.com web rate-limits queries, tokens, and weekly subscription")
+    func testGrokWebResponsesQueriesAndTokens() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let rateQueries: [String: Any] = [
+            "remainingQueries": 80,
+            "totalQueries": 100,
+            "windowSizeSeconds": 18000,
+            "waitTimeSeconds": 3600
+        ]
+        let rateTokens: [String: Any] = [
+            "remainingTokens": 2500,
+            "totalTokens": 10000,
+            "windowSizeSeconds": 7200
+        ]
+        let subPayload: [String: Any] = [
+            "subscription_tier": "supergrok_heavy",
+            "periods": [
+                [
+                    "period_type": "weekly",
+                    "window_seconds": 604800,
+                    "used_percent": 32.5,
+                    "resets_at": "2023-11-21T00:00:00Z"
+                ]
+            ]
+        ]
+
+        let snapshot = try #require(
+            GrokParsers.parseGrokWebResponses(
+                rateLimitPayloads: [
+                    ("DEFAULT grok-3", rateQueries),
+                    ("REASONING grok-3", rateTokens)
+                ],
+                billingJSON: nil,
+                subscriptionJSON: subPayload,
+                rawCombinedJSON: "{}",
+                now: now
+            )
+        )
+
+        #expect(snapshot.planName == "SuperGrok Heavy")
+        #expect(abs((snapshot.fiveHour?.usedPercent ?? -1) - 20.0) < 0.01)
+        #expect(abs((snapshot.fiveHour?.remainingPercent ?? -1) - 80.0) < 0.01)
+        #expect(snapshot.fiveHour?.resetsAt != nil)
+        #expect(abs((snapshot.weekly?.usedPercent ?? -1) - 32.5) < 0.01)
+        #expect(snapshot.extraWindows.count == 1)
+        #expect(abs((snapshot.extraWindows.first?.usedPercent ?? -1) - 75.0) < 0.01)
+    }
+
+    @Test("JSONPathExtractor reads nested dicts and array indices")
+    func testJSONPathExtractor() throws {
+        let payload: [String: Any] = [
+            "data": [
+                "windows": [
+                    ["usedPercent": "42.5", "label": "5h"],
+                    ["usedPercent": 15, "label": "weekly"]
+                ],
+                "plan": "Pro"
+            ]
+        ]
+
+        #expect(abs((JSONPathExtractor.extractDouble(from: payload, path: "data.windows.0.usedPercent") ?? -1) - 42.5) < 0.001)
+        #expect(abs((JSONPathExtractor.extractDouble(from: payload, path: "data.windows[1].usedPercent") ?? -1) - 15.0) < 0.001)
+        #expect(JSONPathExtractor.extractString(from: payload, path: "data.plan") == "Pro")
+        #expect(JSONPathExtractor.extractString(from: payload, path: "data.missing.key") == nil)
+    }
+
+    @Test("CustomScriptProvider executes command and parses JSON output")
+    func testCustomScriptProvider() async throws {
+        let cmd = #"echo '{"plan":"Max","account":"me@test.io","fiveHour":{"usedPercent":30,"used":15,"limit":50,"unit":"req"},"weekly":{"remainingPercent":85}}'"#
+        let config = ProviderConfig(
+            id: "test-script",
+            name: "Script",
+            kind: .customScript,
+            isEnabled: true,
+            accentHex: "#10B981",
+            symbolName: "terminal",
+            customScript: CustomScriptConfig(command: cmd, timeoutSeconds: 5)
+        )
+        let provider = CustomScriptProvider(config: config)
+        let result = await provider.fetchUsage()
+
+        guard case .success(let snapshot) = result else {
+            Issue.record("Expected success from CustomScriptProvider, got \(result)")
+            return
+        }
+        #expect(snapshot.planName == "Max")
+        #expect(snapshot.accountLabel == "me@test.io")
+        #expect(abs((snapshot.fiveHour?.usedPercent ?? -1) - 30.0) < 0.01)
+        #expect(abs((snapshot.weekly?.usedPercent ?? -1) - 15.0) < 0.01)
+        #expect(abs((snapshot.weekly?.remainingPercent ?? -1) - 85.0) < 0.01)
+    }
+
+    @Test("ConfigStore saves settings and enforces 0600 permissions on secrets.json")
+    func testConfigStoreRoundTripAndSecretPermissions() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AILimitsTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = ConfigStore(directoryURL: tempDir)
+        var settings = AppSettings()
+        settings.refreshIntervalSeconds = 120
+        settings.widgetLevel = .floatingAboveWindows
+        settings.compactWidget = true
+        store.saveSettings(settings)
+
+        let loaded = store.loadSettings()
+        #expect(loaded.refreshIntervalSeconds == 120)
+        #expect(loaded.widgetLevel == .floatingAboveWindows)
+        #expect(loaded.compactWidget == true)
+
+        store.setSecret("sso=secret123", for: "grok")
+        #expect(store.secret(for: "grok") == "sso=secret123")
+
+        let secretsPath = tempDir.appendingPathComponent("secrets.json").path
+        let attrs = try FileManager.default.attributesOfItem(atPath: secretsPath)
+        let posix = (attrs[.posixPermissions] as? NSNumber)?.intValue
+        #expect(posix == 0o600)
+    }
+
+    @Test("Formatting produces Russian countdown strings")
+    func testFormattingCountdowns() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        #expect(Formatting.countdownString(to: now.addingTimeInterval(2 * 3600 + 14 * 60), now: now) == "2ч 14м")
+        #expect(Formatting.countdownString(to: now.addingTimeInterval(4 * 86_400 + 6 * 3600), now: now) == "4д 6ч")
+        #expect(Formatting.countdownString(to: now.addingTimeInterval(35), now: now) == "< 1м")
+        #expect(Formatting.countdownString(to: now.addingTimeInterval(-10), now: now) == "обновляется")
+    }
+
+    @Test("CookieHeaderParser extracts cookies from raw header and Copy as cURL")
+    func testCookieHeaderParser() throws {
+        #expect(CookieHeaderParser.extractCookieHeader(from: "sso=abc123; sso-rw=xyz") == "sso=abc123; sso-rw=xyz")
+        #expect(CookieHeaderParser.extractCookieHeader(from: "Cookie: sso=abc; x-userid=42") == "sso=abc; x-userid=42")
+
+        let curlH = """
+        curl 'https://grok.com/rest/rate-limits' \
+          -H 'accept: application/json' \
+          -H 'cookie: sso=tok1; sso-rw=tok2'
+        """
+        #expect(CookieHeaderParser.extractCookieHeader(from: curlH) == "sso=tok1; sso-rw=tok2")
+
+        let curlB = #"curl "https://grok.com/rest/rate-limits" -b 'sso=b_tok; ct0=999'"#
+        #expect(CookieHeaderParser.extractCookieHeader(from: curlB) == "sso=b_tok; ct0=999")
+    }
+
+    @Test("BrowserCookieReader decrypts Chromium v10 cookies for metaVersion 20 and 24")
+    func testChromiumCookieDecryption() throws {
+        let key = try #require(BrowserCookieReader.deriveChromiumKey(password: "test-safe-storage-pass"))
+        let host = ".grok.com"
+        let cookieValue = "sso-secret-value-123"
+        let iv = Data(repeating: 0x20, count: kCCBlockSizeAES128)
+
+        func encryptAES(_ plaintext: Data) throws -> Data {
+            var out = Data(count: plaintext.count + kCCBlockSizeAES128)
+            var outLen: size_t = 0
+            let status = out.withUnsafeMutableBytes { outBytes in
+                plaintext.withUnsafeBytes { inBytes in
+                    key.withUnsafeBytes { keyBytes in
+                        iv.withUnsafeBytes { ivBytes in
+                            CCCrypt(
+                                CCOperation(kCCEncrypt),
+                                CCAlgorithm(kCCAlgorithmAES),
+                                CCOptions(kCCOptionPKCS7Padding),
+                                keyBytes.baseAddress,
+                                key.count,
+                                ivBytes.baseAddress,
+                                inBytes.baseAddress,
+                                plaintext.count,
+                                outBytes.baseAddress,
+                                outBytes.count,
+                                &outLen
+                            )
+                        }
+                    }
+                }
+            }
+            #expect(status == kCCSuccess)
+            return Data("v10".utf8) + out.prefix(outLen)
+        }
+
+        // metaVersion = 20 (no 32-byte host prefix)
+        let enc20 = try encryptAES(Data(cookieValue.utf8))
+        let dec20 = BrowserCookieReader.decryptChromiumCookieValue(
+            encrypted: enc20,
+            key: key,
+            hostKey: host,
+            metaVersion: 20
+        )
+        #expect(dec20 == cookieValue)
+
+        // metaVersion = 24 (32-byte SHA-256 host hash prefix)
+        let hostHash = Data(SHA256.hash(data: Data(host.utf8)))
+        let enc24 = try encryptAES(hostHash + Data(cookieValue.utf8))
+        let dec24 = BrowserCookieReader.decryptChromiumCookieValue(
+            encrypted: enc24,
+            key: key,
+            hostKey: host,
+            metaVersion: 24
+        )
+        #expect(dec24 == cookieValue)
+    }
+
+    @Test("BrowserCookieReader parses Safari binarycookies payload")
+    func testParseBinaryCookiesData() throws {
+        func appendU32BE(_ d: inout Data, _ v: UInt32) {
+            var be = v.bigEndian
+            withUnsafeBytes(of: &be) { d.append(contentsOf: $0) }
+        }
+        func appendU32LE(_ d: inout Data, _ v: UInt32) {
+            var le = v.littleEndian
+            withUnsafeBytes(of: &le) { d.append(contentsOf: $0) }
+        }
+        func appendDoubleLE(_ d: inout Data, _ v: Double) {
+            var le = v.bitPattern.littleEndian
+            withUnsafeBytes(of: &le) { d.append(contentsOf: $0) }
+        }
+
+        // Build 1 cookie record
+        let domainBytes = Data(".grok.com\0".utf8)
+        let nameBytes = Data("sso\0".utf8)
+        let pathBytes = Data("/\0".utf8)
+        let valueBytes = Data("safari_token_xyz\0".utf8)
+
+        let urlOffset: UInt32 = 56
+        let nameOffset = urlOffset + UInt32(domainBytes.count)
+        let pathOffset = nameOffset + UInt32(nameBytes.count)
+        let valueOffset = pathOffset + UInt32(pathBytes.count)
+        let recordSize = valueOffset + UInt32(valueBytes.count)
+
+        var record = Data()
+        appendU32LE(&record, recordSize)
+        appendU32LE(&record, 0)
+        appendU32LE(&record, 0x5) // secure + httponly
+        appendU32LE(&record, 0)
+        appendU32LE(&record, urlOffset)
+        appendU32LE(&record, nameOffset)
+        appendU32LE(&record, pathOffset)
+        appendU32LE(&record, valueOffset)
+        appendDoubleLE(&record, 0) // 8-byte endHeader
+        appendDoubleLE(&record, 800_000_000) // expiration Mac epoch
+        appendDoubleLE(&record, 700_000_000) // creation Mac epoch
+        record.append(domainBytes)
+        record.append(nameBytes)
+        record.append(pathBytes)
+        record.append(valueBytes)
+
+        // Build 1 page
+        var page = Data([0x00, 0x00, 0x01, 0x00])
+        appendU32LE(&page, 1) // numCookies
+        appendU32LE(&page, 16) // cookieOffset = 4 (hdr) + 4 (count) + 4 (offset) + 4 (pad)
+        appendU32LE(&page, 0)
+        page.append(record)
+
+        // Build file
+        var file = Data("cook".utf8)
+        appendU32BE(&file, 1) // numPages
+        appendU32BE(&file, UInt32(page.count))
+        file.append(page)
+
+        let parsed = BrowserCookieReader.parseBinaryCookiesData(file, domainFilter: "grok.com")
+        #expect(parsed.count == 1)
+        #expect(parsed.first?.name == "sso")
+        #expect(parsed.first?.value == "safari_token_xyz")
+        #expect(parsed.first?.domain == ".grok.com")
+    }
+
+    @Test("GrokOAuthService builds PKCE challenge and authorization URL")
+    func testGrokOAuthPKCEAndURL() throws {
+        let pkce = GrokOAuthService.generatePKCE()
+        #expect(!pkce.verifier.isEmpty)
+        #expect(!pkce.challenge.isEmpty)
+        #expect(pkce.verifier != pkce.challenge)
+        #expect(!pkce.challenge.contains("="))
+        #expect(!pkce.challenge.contains("+"))
+        #expect(!pkce.challenge.contains("/"))
+
+        let url = try #require(GrokOAuthService.buildAuthorizationURL(
+            state: "state-123",
+            codeChallenge: pkce.challenge
+        ))
+        let comps = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        let query = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        #expect(query["client_id"] == GrokOAuthService.clientId)
+        #expect(query["redirect_uri"] == GrokOAuthService.redirectURI)
+        #expect(query["code_challenge_method"] == "S256")
+        #expect(query["code_challenge"] == pkce.challenge)
+        #expect(query["state"] == "state-123")
+        #expect(query["scope"] == GrokOAuthService.scope)
+    }
+
+    @Test("GrokOAuthService parses loopback HTTP callback and ignores favicon")
+    func testParseOAuthCallbackRequest() throws {
+        let validReq = "GET /callback?code=auth_code_99&state=st_abc HTTP/1.1\r\nHost: 127.0.0.1:56121\r\n\r\n"
+        let parsed = try #require(GrokOAuthService.parseCallbackRequestTarget(validReq))
+        #expect(parsed.code == "auth_code_99")
+        #expect(parsed.state == "st_abc")
+        #expect(parsed.error == nil)
+
+        let errReq = "GET /callback?error=access_denied&state=st_abc HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+        let errParsed = try #require(GrokOAuthService.parseCallbackRequestTarget(errReq))
+        #expect(errParsed.error == "access_denied")
+
+        let faviconReq = "GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+        #expect(GrokOAuthService.parseCallbackRequestTarget(faviconReq) == nil)
+    }
+
+    @Test("GrokOAuthService decodes email from JWT id_token")
+    func testDecodeEmailFromJWT() throws {
+        let payloadJSON = #"{"sub":"123","email":"user@grok.test"}"#
+        let payloadB64 = GrokOAuthService.base64URLEncode(Data(payloadJSON.utf8))
+        let fakeJWT = "eyJhbGciOiJSUzI1NiJ9.\(payloadB64).sig"
+        #expect(GrokOAuthService.decodeEmailFromJWT(fakeJWT) == "user@grok.test")
+        #expect(GrokOAuthService.decodeEmailFromJWT("invalid") == nil)
+    }
+}
