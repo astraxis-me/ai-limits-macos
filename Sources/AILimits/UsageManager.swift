@@ -13,6 +13,7 @@ public final class UsageManager: ObservableObject {
     @Published public var hasGrokWebCookies: Bool = false
     @Published public var grokOAuthEmail: String?
     @Published public var chatgptOAuthEmail: String?
+    @Published public var geminiOAuthEmail: String?
 
     public var hasGrokOAuthTokens: Bool {
         GrokOAuthService.loadTokens(from: configStore) != nil
@@ -20,6 +21,10 @@ public final class UsageManager: ObservableObject {
 
     public var hasChatGPTOAuthTokens: Bool {
         ChatGPTOAuthService.loadTokens(from: configStore) != nil
+    }
+
+    public var hasGeminiOAuthTokens: Bool {
+        AntigravityOAuthService.loadTokens(from: configStore) != nil
     }
 
     public let configStore: ConfigStore
@@ -36,9 +41,7 @@ public final class UsageManager: ObservableObject {
         self.snapshots = configStore.loadCache()
 
         for provider in loadedSettings.providers {
-            if provider.kind == .geminiAntigravity {
-                states[provider.id] = .planned
-            } else if snapshots[provider.id] != nil {
+            if snapshots[provider.id] != nil {
                 states[provider.id] = .connected
             } else {
                 states[provider.id] = .needsAuth
@@ -59,6 +62,7 @@ public final class UsageManager: ObservableObject {
         hasGrokWebCookies = await GrokWebFetcher.shared.hasGrokSessionCookies()
         grokOAuthEmail = GrokOAuthService.loadTokens(from: configStore)?.email
         chatgptOAuthEmail = ChatGPTOAuthService.loadTokens(from: configStore)?.email
+        geminiOAuthEmail = AntigravityOAuthService.loadTokens(from: configStore)?.email
     }
 
     public func hasAnyGrokCredentials() async -> Bool {
@@ -210,6 +214,14 @@ public final class UsageManager: ObservableObject {
         snapshots.removeValue(forKey: "chatgpt")
         configStore.saveCache(snapshots)
         states["chatgpt"] = .needsAuth
+        await refreshGrokCookieStatus()
+    }
+
+    public func clearGeminiSession() async {
+        AntigravityOAuthService.clearTokens(in: configStore)
+        snapshots.removeValue(forKey: "gemini-antigravity")
+        configStore.saveCache(snapshots)
+        states["gemini-antigravity"] = .needsAuth
         await refreshGrokCookieStatus()
     }
 

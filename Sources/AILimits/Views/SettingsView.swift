@@ -222,6 +222,8 @@ private struct ProviderDetailPane: View {
     @State private var grokAdvancedExpanded: Bool = false
     @State private var chatgptAuthMessage: String?
     @State private var chatgptAuthSuccess: Bool = false
+    @State private var geminiAuthMessage: String?
+    @State private var geminiAuthSuccess: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -259,10 +261,7 @@ private struct ProviderDetailPane: View {
             case .chatgpt:
                 chatgptSection
             case .geminiAntigravity:
-                plannedSection(
-                    title: "Шаг 3: Gemini / Antigravity",
-                    description: "Здесь подключим квоты Gemini и локальный статус/квоты Antigravity (`agy`)."
-                )
+                geminiSection
             case .customHTTP:
                 customHTTPSection
             case .customScript:
@@ -475,6 +474,64 @@ private struct ProviderDetailPane: View {
             }
 
             Text("Лимиты 5ч и неделя через Codex OAuth (`wham/usage`), совместимо с входом Codex CLI.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var geminiSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                let hasOAuth = manager.hasGeminiOAuthTokens
+                HStack(spacing: 6) {
+                    Image(systemName: hasOAuth ? "checkmark.circle.fill" : "circle.dashed")
+                        .foregroundStyle(hasOAuth ? .green : .secondary)
+                    if hasOAuth {
+                        let emailSuffix = manager.geminiOAuthEmail.map { " (\($0))" } ?? ""
+                        Text("Google / Antigravity OAuth подключён\(emailSuffix)")
+                            .font(.system(size: 11.5))
+                    } else {
+                        Text("Google / Antigravity OAuth не авторизован")
+                            .font(.system(size: 11.5))
+                    }
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.75)
+            )
+
+            HStack(spacing: 8) {
+                Button {
+                    manager.onOpenWebAuth?(provider.id)
+                } label: {
+                    Label("Войти в браузере", systemImage: "safari")
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button {
+                    Task {
+                        await manager.clearGeminiSession()
+                        geminiAuthSuccess = true
+                        geminiAuthMessage = "Сессия Gemini / Antigravity сброшена."
+                    }
+                } label: {
+                    Text("Выйти")
+                }
+                .buttonStyle(.bordered)
+            }
+
+            if let geminiAuthMessage {
+                Text(geminiAuthMessage)
+                    .font(.system(size: 11))
+                    .foregroundStyle(geminiAuthSuccess ? .green : .orange)
+            }
+
+            Text("Лимиты Gemini Models (5ч + неделя) через Antigravity Cloud Code (`retrieveUserQuotaSummary`).")
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

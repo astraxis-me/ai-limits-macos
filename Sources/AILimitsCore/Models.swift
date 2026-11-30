@@ -228,7 +228,7 @@ public struct ProviderConfig: Codable, Identifiable, Equatable, Sendable {
                 id: "gemini-antigravity",
                 name: "Gemini / Antigravity",
                 kind: .geminiAntigravity,
-                isEnabled: false,
+                isEnabled: true,
                 accentHex: "#A855F7",
                 symbolName: "globe.americas.fill"
             )

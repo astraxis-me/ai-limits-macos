@@ -99,7 +99,12 @@ private struct BrowserAuthView: View {
     }
 
     private var supportsBrowserOAuth: Bool {
-        providerKind == .grok || providerKind == .chatgpt
+        switch providerKind {
+        case .grok, .chatgpt, .geminiAntigravity:
+            return true
+        default:
+            return false
+        }
     }
 
     private var subtitle: String {
@@ -201,14 +206,8 @@ private struct BrowserAuthView: View {
     }
 
     private func applyUnsupportedProviderStatus() {
-        switch providerKind {
-        case .geminiAntigravity:
-            statusText = "Скоро"
-            errorMessage = "Подключение этого провайдера появится в следующем шаге"
-        default:
-            statusText = "Недоступно"
-            errorMessage = "Провайдер пока не подключён"
-        }
+        statusText = "Недоступно"
+        errorMessage = "Провайдер пока не подключён"
     }
 
     private func beginBrowserOAuth() async {

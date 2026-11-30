@@ -241,7 +241,7 @@ public struct ProviderCardView: View {
                     Image(systemName: "clock.badge.checkmark")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                    Text(config.kind == .chatgpt ? "Скоро: шаг 2 (5ч + неделя)" : "Скоро: шаг 3 (Gemini / Antigravity)")
+                    Text("Скоро")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 4)

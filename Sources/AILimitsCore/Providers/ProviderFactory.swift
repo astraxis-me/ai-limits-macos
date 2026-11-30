@@ -8,7 +8,7 @@ public enum ProviderFactory {
         case .chatgpt:
             return ChatGPTProvider(config: config, configStore: configStore)
         case .geminiAntigravity:
-            return GeminiAntigravityProvider(config: config)
+            return GeminiAntigravityProvider(config: config, configStore: configStore)
         case .customHTTP:
             return CustomHTTPProvider(config: config, configStore: configStore)
         case .customScript:

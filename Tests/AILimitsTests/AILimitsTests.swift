@@ -393,6 +393,41 @@ struct AILimitsTests {
         #expect(GrokOAuthService.decodeEmailFromJWT("invalid") == nil)
     }
 
+    @Test("Antigravity quota summary maps Gemini group to 5h and weekly")
+    func testAntigravityGeminiGroupParsing() throws {
+        let json: [String: Any] = [
+            "response": [
+                "groups": [
+                    [
+                        "displayName": "Gemini Models",
+                        "buckets": [
+                            [
+                                "bucketId": "gemini-5h",
+                                "displayName": "Five Hour Limit",
+                                "window": "5h",
+                                "remainingFraction": 0.22,
+                                "resetTime": "2026-12-01T12:00:00Z",
+                            ],
+                            [
+                                "bucketId": "gemini-weekly",
+                                "displayName": "Weekly Limit",
+                                "window": "weekly",
+                                "remainingFraction": 0.61,
+                                "resetTime": "2026-12-07T00:00:00Z",
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+        ]
+        let snap = try #require(
+            AntigravityQuotaParser.parse(json: json, rawJSON: "{}", email: "u@g.com")
+        )
+        #expect(snap.providerId == "gemini-antigravity")
+        #expect(abs((snap.fiveHour?.remainingPercent ?? -1) - 22) < 0.1 || abs((snap.fiveHour?.usedPercent ?? -1) - 78) < 0.1)
+        #expect(abs((snap.weekly?.remainingPercent ?? -1) - 61) < 0.1)
+    }
+
     @Test("ChatGPT wham/usage maps windows by limit_window_seconds")
     func testChatGPTWhamWindowClassification() throws {
         let json: [String: Any] = [

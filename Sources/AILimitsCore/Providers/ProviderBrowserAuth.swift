@@ -47,15 +47,19 @@ public enum ProviderBrowserAuth {
         return .failure(error)
       }
     case .geminiAntigravity:
-      return .failure(
-        NSError(
-          domain: "ProviderBrowserAuth",
-          code: 1,
-          userInfo: [
-            NSLocalizedDescriptionKey: "Подключение этого провайдера появится в следующем шаге",
-          ]
-        )
+      let loginSession = session ?? GrokOAuthSession()
+      let result = await AntigravityOAuthService.startBrowserLogin(
+        configStore: configStore,
+        session: loginSession,
+        onOpenURL: onOpenURL,
+        onStatus: onStatus
       )
+      switch result {
+      case .success(let tokens):
+        return .success(BrowserAuthLoginResult(email: tokens.email))
+      case .failure(let error):
+        return .failure(error)
+      }
     case .customHTTP, .customScript:
       return .failure(
         NSError(
