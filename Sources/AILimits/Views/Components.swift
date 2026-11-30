@@ -6,22 +6,27 @@ public struct VisualEffectView: NSViewRepresentable {
     public let material: NSVisualEffectView.Material
     public let blendingMode: NSVisualEffectView.BlendingMode
     public let state: NSVisualEffectView.State
+    /// AppKit blur ignores SwiftUI `clipShape` — mask the layer explicitly.
+    public let cornerRadius: CGFloat
 
     public init(
         material: NSVisualEffectView.Material = .hudWindow,
         blendingMode: NSVisualEffectView.BlendingMode = .behindWindow,
-        state: NSVisualEffectView.State = .active
+        state: NSVisualEffectView.State = .active,
+        cornerRadius: CGFloat = 0
     ) {
         self.material = material
         self.blendingMode = blendingMode
         self.state = state
+        self.cornerRadius = cornerRadius
     }
 
     public func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
+        let view = ClippedVisualEffectView()
         view.material = material
         view.blendingMode = blendingMode
         view.state = state
+        view.cornerRadius = cornerRadius
         return view
     }
 
@@ -29,6 +34,41 @@ public struct VisualEffectView: NSViewRepresentable {
         nsView.material = material
         nsView.blendingMode = blendingMode
         nsView.state = state
+        if let clipped = nsView as? ClippedVisualEffectView {
+            clipped.cornerRadius = cornerRadius
+        } else {
+            Self.applyCornerMask(nsView, radius: cornerRadius)
+        }
+    }
+
+    fileprivate static func applyCornerMask(_ view: NSView, radius: CGFloat) {
+        view.wantsLayer = true
+        view.layer?.cornerRadius = radius
+        view.layer?.masksToBounds = radius > 0
+        view.layer?.cornerCurve = .continuous
+    }
+}
+
+/// NSVisualEffectView that keeps a continuous corner mask after layout.
+private final class ClippedVisualEffectView: NSVisualEffectView {
+    var cornerRadius: CGFloat = 0 {
+        didSet { applyMask() }
+    }
+
+    override func layout() {
+        super.layout()
+        applyMask()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.isOpaque = false
+        window?.backgroundColor = .clear
+        applyMask()
+    }
+
+    private func applyMask() {
+        VisualEffectView.applyCornerMask(self, radius: cornerRadius)
     }
 }
 
@@ -51,10 +91,15 @@ public struct GlassBackground: View {
 
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let material: NSVisualEffectView.Material = style == .menuTray ? .hudWindow : .hudWindow
+        let material: NSVisualEffectView.Material = .hudWindow
         ZStack {
-            // Substrate (system blur of desktop/wallpaper behind the panel)
-            VisualEffectView(material: material, blendingMode: .behindWindow, state: .active)
+            // Substrate (system blur). Must mask in AppKit — SwiftUI clipShape won't cut it.
+            VisualEffectView(
+                material: material,
+                blendingMode: .behindWindow,
+                state: .active,
+                cornerRadius: cornerRadius
+            )
             // Glass tint sitting on the substrate
             shape.fill(Color.primary.opacity(style == .menuTray ? 0.07 : 0.05))
             shape.fill(
@@ -83,7 +128,8 @@ public struct GlassBackground: View {
                 lineWidth: 0.9
             )
         )
-        .shadow(color: .black.opacity(0.32), radius: style == .menuTray ? 22 : 16, x: 0, y: 10)
+        // Soft depth only — hard black corner fill comes from an unmasked blur layer.
+        .shadow(color: .black.opacity(0.18), radius: style == .menuTray ? 14 : 10, x: 0, y: 6)
     }
 }
 

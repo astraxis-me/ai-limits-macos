@@ -59,6 +59,10 @@ public final class FloatingWidgetController: NSObject, NSWindowDelegate {
         let hosting = WidgetHostingView(rootView: widgetView)
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = NSColor.clear.cgColor
+        // Match DesktopWidgetView GlassBackground radius so corners aren't black fills.
+        hosting.layer?.cornerRadius = 18
+        hosting.layer?.cornerCurve = .continuous
+        hosting.layer?.masksToBounds = true
 
         let initialSize = hosting.fittingSize
         let origin = initialOrigin(size: initialSize)
@@ -84,6 +88,7 @@ public final class FloatingWidgetController: NSObject, NSWindowDelegate {
         self.panel = p
         self.hostingView = hosting
         updateLevel(for: p)
+        p.invalidateShadow()
     }
 
     private func updateLevel(for panel: NSPanel) {

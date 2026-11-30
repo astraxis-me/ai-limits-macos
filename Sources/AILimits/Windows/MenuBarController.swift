@@ -156,6 +156,10 @@ public final class MenuBarController: NSObject {
         let hosting = NSHostingView(rootView: root)
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = NSColor.clear.cgColor
+        // Match MenuBarPopoverView GlassBackground radius so panel corners stay clear.
+        hosting.layer?.cornerRadius = 16
+        hosting.layer?.cornerCurve = .continuous
+        hosting.layer?.masksToBounds = true
 
         let p = MenuBarGlassPanel(
             contentRect: NSRect(x: 0, y: 0, width: 300, height: 280),
@@ -176,6 +180,7 @@ public final class MenuBarController: NSObject {
         self.panel = p
         self.hostingView = hosting
         applyPanelAppearance()
+        p.invalidateShadow()
     }
 
     private func applyPanelAppearance() {
