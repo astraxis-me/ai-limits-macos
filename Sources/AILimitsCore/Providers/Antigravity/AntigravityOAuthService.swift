@@ -322,9 +322,8 @@ public enum AntigravityOAuthService {
         let quotaResult = await fetchQuotaSummary(accessToken: accessToken, projectId: projectId ?? tokens.projectId)
         switch quotaResult {
         case .success(let rawJSON, let json, let plan):
-            // Quota summary often has no tier field — label the source product instead.
-            let resolvedPlan = plan ?? "Antigravity"
-            if let snap = AntigravityQuotaParser.parse(json: json, rawJSON: rawJSON, email: tokens.email, planName: resolvedPlan) {
+            // Only show a plan badge when the API actually returns a subscription/tier.
+            if let snap = AntigravityQuotaParser.parse(json: json, rawJSON: rawJSON, email: tokens.email, planName: plan) {
                 return .success(snap)
             }
             return .failure("Не удалось разобрать квоты Antigravity", rawDebug: rawJSON)
@@ -418,7 +417,15 @@ public enum AntigravityOAuthService {
             root["paidTier"] as? String,
             (root["cloudAiCompanionTier"] as? [String: Any])?["tier"] as? String,
         ]
-        return candidates.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty }.first
+        guard let raw = candidates.compactMap({ $0?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty }).first else {
+            return nil
+        }
+        // Ignore product/source labels that aren't a real subscription tier.
+        let lower = raw.lowercased()
+        if lower == "antigravity" || lower == "gemini" || lower.contains("antigravity") && !lower.contains(" ") {
+            return nil
+        }
+        return raw
     }
 
     private static func formURLEncoded(_ pairs: [(String, String)]) -> String {

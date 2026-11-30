@@ -81,6 +81,8 @@ private struct BrowserAuthView: View {
     @State private var statusText: String = "Подготовка авторизации..."
     @State private var errorMessage: String?
     @State private var lastAuthURL: URL?
+    @State private var pastedAuthCode: String = ""
+    @State private var awaitingManualCode: Bool = false
 
     private var providerConfig: ProviderConfig? {
         manager.settings.providers.first { $0.id == providerId }
@@ -100,11 +102,15 @@ private struct BrowserAuthView: View {
 
     private var supportsBrowserOAuth: Bool {
         switch providerKind {
-        case .grok, .chatgpt, .geminiAntigravity:
+        case .grok, .chatgpt, .geminiAntigravity, .claude:
             return true
-        case .claude, .customHTTP, .customScript:
+        case .customHTTP, .customScript:
             return false
         }
+    }
+
+    private var usesManualAuthCode: Bool {
+        providerKind == .claude
     }
 
     private var subtitle: String {
@@ -116,7 +122,7 @@ private struct BrowserAuthView: View {
         case .geminiAntigravity:
             return "Вход через браузер для Antigravity (квоты Gemini Models)."
         case .claude:
-            return "Claude пока в планах — вход через браузер появится позже."
+            return "Войдите в Claude.ai, скопируйте код со страницы Anthropic и вставьте его ниже."
         default:
             return "Настройте подключение в параметрах провайдера."
         }
@@ -161,6 +167,23 @@ private struct BrowserAuthView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
+                if usesManualAuthCode, isRunning, awaitingManualCode {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Код со страницы Anthropic (`code` или `code#state`):")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        TextField("Вставьте код сюда", text: $pastedAuthCode)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12, design: .monospaced))
+                        Button("Подтвердить код") {
+                            let code = pastedAuthCode
+                            sessionBox.current?.submitAuthorizationCode(code)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(pastedAuthCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+
                 HStack(spacing: 8) {
                     if supportsBrowserOAuth {
                         if isRunning {
@@ -174,6 +197,7 @@ private struct BrowserAuthView: View {
                             Button("Отмена") {
                                 sessionBox.cancelCurrent()
                                 isRunning = false
+                                awaitingManualCode = false
                                 errorMessage = "Авторизация отменена."
                                 statusText = "Ожидание действия"
                             }
@@ -219,6 +243,8 @@ private struct BrowserAuthView: View {
         isRunning = true
         errorMessage = nil
         lastAuthURL = nil
+        pastedAuthCode = ""
+        awaitingManualCode = usesManualAuthCode
         statusText = "Открываем \(defaultBrowserName)..."
 
         let session = GrokOAuthSession()
@@ -244,6 +270,7 @@ private struct BrowserAuthView: View {
 
         sessionBox.current = nil
         isRunning = false
+        awaitingManualCode = false
 
         switch result {
         case .success(let login):

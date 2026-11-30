@@ -60,7 +60,21 @@ public enum ProviderBrowserAuth {
       case .failure(let error):
         return .failure(error)
       }
-    case .claude, .customHTTP, .customScript:
+    case .claude:
+      let loginSession = session ?? GrokOAuthSession()
+      let result = await ClaudeOAuthService.startBrowserLogin(
+        configStore: configStore,
+        session: loginSession,
+        onOpenURL: onOpenURL,
+        onStatus: onStatus
+      )
+      switch result {
+      case .success(let tokens):
+        return .success(BrowserAuthLoginResult(email: tokens.email))
+      case .failure(let error):
+        return .failure(error)
+      }
+    case .customHTTP, .customScript:
       return .failure(
         NSError(
           domain: "ProviderBrowserAuth",

@@ -1,15 +1,15 @@
 import Foundation
 
-/// Placeholder until Claude / Anthropic browser OAuth + usage API is wired.
 public struct ClaudeProvider: UsageProvider {
     public let config: ProviderConfig
+    private let configStore: ConfigStore
 
     public init(config: ProviderConfig, configStore: ConfigStore) {
         self.config = config
-        _ = configStore
+        self.configStore = configStore
     }
 
     public func fetchUsage() async -> UsageFetchResult {
-        .planned(note: "Подключение Claude появится после подписки — следите за обновлениями")
+        await ClaudeOAuthService.fetchUsage(configStore: configStore)
     }
 }

@@ -1,6 +1,6 @@
 # AI Limits for macOS
 
-Меню-бар + виджет на рабочем столе: лимиты **Grok**, **ChatGPT / Codex**, **Antigravity** (Gemini Models). Вход через браузер, без обязательного CLI.
+Меню-бар + виджет на рабочем столе: лимиты **Grok**, **ChatGPT / Codex**, **Antigravity** (Gemini Models), **Claude**. Вход через браузер, без обязательного CLI.
 
 **Репозиторий:** [astraxis-me/ai-limits-macos](https://github.com/astraxis-me/ai-limits-macos)  
 **Релизы:** [Releases](https://github.com/astraxis-me/ai-limits-macos/releases)
@@ -33,7 +33,7 @@ curl -fsSL https://raw.githubusercontent.com/astraxis-me/ai-limits-macos/main/sc
 | Grok | OAuth xAI | Недельный пул (X Subscription) |
 | ChatGPT / Codex | OAuth ChatGPT | 5ч + неделя |
 | Antigravity | OAuth Google | Квоты Gemini Models (5ч + неделя) |
-| Claude | — | Слот «Скоро» |
+| Claude | OAuth Claude / Claude Code | 5ч + неделя |
 
 - Прозрачное стекло в трее и на виджете  
 - Выбор %, какой провайдер в строке меню  

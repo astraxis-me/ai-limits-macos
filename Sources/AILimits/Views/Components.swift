@@ -225,9 +225,9 @@ public struct ProviderCardView: View {
 
     private var usesBrowserConnect: Bool {
         switch config.kind {
-        case .grok, .chatgpt, .geminiAntigravity:
+        case .grok, .chatgpt, .geminiAntigravity, .claude:
             return true
-        case .claude, .customHTTP, .customScript:
+        case .customHTTP, .customScript:
             return false
         }
     }
@@ -260,7 +260,9 @@ public struct ProviderCardView: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
 
-                if let plan = snapshot?.planName {
+                if let plan = snapshot?.planName,
+                   !plan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   plan.caseInsensitiveCompare(config.name) != .orderedSame {
                     Text(plan)
                         .font(.system(size: 10, weight: .semibold, design: .rounded))
                         .padding(.horizontal, 7)
@@ -409,7 +411,7 @@ public struct ProviderCardView: View {
         case .geminiAntigravity:
             return "Требуется вход в Antigravity"
         case .claude:
-            return "Claude пока в планах"
+            return "Требуется вход в Claude"
         default:
             return "Требуется настройка"
         }

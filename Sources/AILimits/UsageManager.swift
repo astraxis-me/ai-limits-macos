@@ -14,6 +14,7 @@ public final class UsageManager: ObservableObject {
     @Published public var grokOAuthEmail: String?
     @Published public var chatgptOAuthEmail: String?
     @Published public var geminiOAuthEmail: String?
+    @Published public var claudeOAuthEmail: String?
 
     public var hasGrokOAuthTokens: Bool {
         GrokOAuthService.loadTokens(from: configStore) != nil
@@ -25,6 +26,10 @@ public final class UsageManager: ObservableObject {
 
     public var hasGeminiOAuthTokens: Bool {
         AntigravityOAuthService.loadTokens(from: configStore) != nil
+    }
+
+    public var hasClaudeOAuthTokens: Bool {
+        ClaudeOAuthService.loadTokens(from: configStore) != nil
     }
 
     public let configStore: ConfigStore
@@ -63,6 +68,7 @@ public final class UsageManager: ObservableObject {
         grokOAuthEmail = GrokOAuthService.loadTokens(from: configStore)?.email
         chatgptOAuthEmail = ChatGPTOAuthService.loadTokens(from: configStore)?.email
         geminiOAuthEmail = AntigravityOAuthService.loadTokens(from: configStore)?.email
+        claudeOAuthEmail = ClaudeOAuthService.loadTokens(from: configStore)?.email
     }
 
     public func hasAnyGrokCredentials() async -> Bool {
@@ -89,6 +95,9 @@ public final class UsageManager: ObservableObject {
             return true
         }
         if hasGeminiOAuthTokens {
+            return true
+        }
+        if hasClaudeOAuthTokens || ClaudeOAuthService.hasClaudeCodeCredentialsOnDisk() {
             return true
         }
         for provider in settings.providers where provider.isEnabled {
@@ -256,6 +265,14 @@ public final class UsageManager: ObservableObject {
         snapshots.removeValue(forKey: "gemini-antigravity")
         configStore.saveCache(snapshots)
         states["gemini-antigravity"] = .needsAuth
+        await refreshGrokCookieStatus()
+    }
+
+    public func clearClaudeSession() async {
+        ClaudeOAuthService.clearTokens(in: configStore)
+        snapshots.removeValue(forKey: "claude")
+        configStore.saveCache(snapshots)
+        states["claude"] = .needsAuth
         await refreshGrokCookieStatus()
     }
 

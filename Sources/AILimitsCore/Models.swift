@@ -239,7 +239,7 @@ public struct ProviderConfig: Codable, Identifiable, Equatable, Sendable {
                 id: "claude",
                 name: "Claude",
                 kind: .claude,
-                isEnabled: false,
+                isEnabled: true,
                 accentHex: "#D97757",
                 symbolName: "brain.head.profile"
             )

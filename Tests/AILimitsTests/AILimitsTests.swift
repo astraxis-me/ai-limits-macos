@@ -546,4 +546,68 @@ struct AILimitsTests {
         #expect(snap.weekly?.usedPercent == 10)
         #expect(snap.planName == "Plus")
     }
+
+    @Test("Claude oauth/usage maps five_hour and seven_day utilization")
+    func testClaudeOAuthUsageParser() throws {
+        let json: [String: Any] = [
+            "five_hour": [
+                "utilization": 0.42,
+                "resets_at": "2026-12-01T12:00:00Z"
+            ],
+            "seven_day": [
+                "utilization": 61,
+                "resets_at": "2026-12-07T08:00:00Z"
+            ],
+            "seven_day_sonnet": [
+                "utilization": 0.1,
+                "resets_at": "2026-12-07T08:00:00Z"
+            ]
+        ]
+        let snap = try #require(
+            ClaudeUsageParser.parseOAuthUsage(
+                json: json,
+                rawJSON: "{}",
+                accountLabel: "u@c.ai",
+                planName: "Pro"
+            )
+        )
+        #expect(abs((snap.fiveHour?.usedPercent ?? -1) - 42) < 0.01)
+        #expect(abs((snap.weekly?.usedPercent ?? -1) - 61) < 0.01)
+        #expect(snap.extraWindows.contains(where: { $0.id == "claude-7d-sonnet" }))
+        #expect(snap.planName == "Pro")
+    }
+
+    @Test("Claude pasted authorization code strips #state")
+    func testClaudePasteCodeParsing() throws {
+        let ok = ClaudeOAuthService.parsePastedAuthorizationPayload(
+            "abc123XYZ#expected-state",
+            expectedState: "expected-state"
+        )
+        guard case .success(let payload) = ok else {
+            Issue.record("expected success")
+            return
+        }
+        #expect(payload.code == "abc123XYZ")
+
+        let badState = ClaudeOAuthService.parsePastedAuthorizationPayload(
+            "abc#other",
+            expectedState: "expected-state"
+        )
+        guard case .failure = badState else {
+            Issue.record("expected state mismatch failure")
+            return
+        }
+    }
+
+    @Test("Claude Code credentials JSON import shape")
+    func testClaudeCodeCredentialsJSON() throws {
+        let json = """
+        {"claudeAiOauth":{"accessToken":"sk-ant-oat01-test","refreshToken":"sk-ant-ort01-test","expiresAt":1893456000000,"subscriptionType":"pro"}}
+        """.data(using: .utf8)!
+        let tokens = try #require(ClaudeOAuthService.parseClaudeCodeCredentialsJSON(json))
+        #expect(tokens.accessToken == "sk-ant-oat01-test")
+        #expect(tokens.refreshToken == "sk-ant-ort01-test")
+        #expect(tokens.subscriptionType == "pro")
+        #expect(tokens.expiresAt != nil)
+    }
 }

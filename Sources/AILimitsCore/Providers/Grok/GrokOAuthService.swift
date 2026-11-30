@@ -27,8 +27,16 @@ public final class GrokOAuthSession: @unchecked Sendable {
     private var server: LoopbackOAuthServer?
     private var onCancel: (() -> Void)?
     private var cancelled = false
+    private var manualCodeContinuation: CheckedContinuation<Result<String, Error>, Never>?
+    private var expectsManualCode = false
 
     public init() {}
+
+    public var isAwaitingManualAuthorizationCode: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return expectsManualCode && manualCodeContinuation != nil && !cancelled
+    }
 
     func attach(server: LoopbackOAuthServer, onCancel: @escaping () -> Void) {
         lock.lock()
@@ -44,6 +52,37 @@ public final class GrokOAuthSession: @unchecked Sendable {
         }
     }
 
+    /// Claude / Anthropic platform code flow: wait for the user to paste `code#state`.
+    func waitForManualAuthorizationCode(onCancel: @escaping () -> Void) async -> Result<String, Error> {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if cancelled {
+                lock.unlock()
+                continuation.resume(returning: .failure(NSError(
+                    domain: "GrokOAuthSession",
+                    code: -999,
+                    userInfo: [NSLocalizedDescriptionKey: "Авторизация отменена."]
+                )))
+                return
+            }
+            expectsManualCode = true
+            manualCodeContinuation = continuation
+            self.onCancel = onCancel
+            lock.unlock()
+        }
+    }
+
+    public func submitAuthorizationCode(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        lock.lock()
+        let cont = manualCodeContinuation
+        manualCodeContinuation = nil
+        expectsManualCode = false
+        lock.unlock()
+        cont?.resume(returning: .success(trimmed))
+    }
+
     public func cancel() {
         lock.lock()
         if cancelled {
@@ -53,12 +92,20 @@ public final class GrokOAuthSession: @unchecked Sendable {
         cancelled = true
         let srv = server
         let cb = onCancel
+        let cont = manualCodeContinuation
         server = nil
         onCancel = nil
+        manualCodeContinuation = nil
+        expectsManualCode = false
         lock.unlock()
 
         srv?.stop()
         cb?()
+        cont?.resume(returning: .failure(NSError(
+            domain: "GrokOAuthSession",
+            code: -999,
+            userInfo: [NSLocalizedDescriptionKey: "Авторизация отменена."]
+        )))
     }
 }
 

@@ -57,6 +57,15 @@ public final class ConfigStore: @unchecked Sendable {
             decoded.providers[idx].name = "Antigravity"
             mutated = true
         }
+        // One-shot: turn on Claude after it graduated from the «Скоро» placeholder.
+        let claudePromoKey = "ailimits.claude.enabledFromPlaceholder"
+        if !UserDefaults.standard.bool(forKey: claudePromoKey),
+           let idx = decoded.providers.firstIndex(where: { $0.id == "claude" }),
+           !decoded.providers[idx].isEnabled {
+            decoded.providers[idx].isEnabled = true
+            UserDefaults.standard.set(true, forKey: claudePromoKey)
+            mutated = true
+        }
         if mutated {
             do {
                 try ensureDirectory()

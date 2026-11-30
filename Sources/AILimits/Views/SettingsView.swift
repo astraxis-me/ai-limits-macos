@@ -288,7 +288,6 @@ private struct ProviderDetailPane: View {
     let provider: ProviderConfig
 
     @State private var manualCookieInput: String = ""
-    @State private var debugExpanded: Bool = false
     @State private var customSecretInput: String = ""
     @State private var grokSyncMessage: String?
     @State private var grokSyncSuccess: Bool = false
@@ -297,6 +296,8 @@ private struct ProviderDetailPane: View {
     @State private var chatgptAuthSuccess: Bool = false
     @State private var geminiAuthMessage: String?
     @State private var geminiAuthSuccess: Bool = false
+    @State private var claudeAuthMessage: String?
+    @State private var claudeAuthSuccess: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -333,29 +334,11 @@ private struct ProviderDetailPane: View {
             case .geminiAntigravity:
                 geminiSection
             case .claude:
-                plannedSection(
-                    title: "Claude — скоро",
-                    description: "Слот готов. Когда подпишетесь, здесь появится вход через браузер и лимиты Anthropic (5ч / неделя). Пока можно держать выключенным или включить — в виджете будет пометка «Скоро»."
-                )
+                claudeSection
             case .customHTTP:
                 customHTTPSection
             case .customScript:
                 customScriptSection
-            }
-
-            if let raw = manager.snapshots[provider.id]?.rawDebugJSON, !raw.isEmpty {
-                DisclosureGroup("Сырой ответ API (Debug JSON)", isExpanded: $debugExpanded) {
-                    ScrollView {
-                        Text(raw)
-                            .font(.system(size: 10.5, design: .monospaced))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(8)
-                    }
-                    .frame(height: 150)
-                    .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
-                }
-                .font(.system(size: 12, weight: .medium))
             }
 
             if provider.kind == .customHTTP || provider.kind == .customScript {
@@ -617,22 +600,72 @@ private struct ProviderDetailPane: View {
         }
     }
 
-    private func plannedSection(title: String, description: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-            Text(description)
-                .font(.system(size: 12))
+    private var claudeSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                let hasOAuth = manager.hasClaudeOAuthTokens
+                HStack(spacing: 6) {
+                    Image(systemName: hasOAuth ? "checkmark.circle.fill" : "circle.dashed")
+                        .foregroundStyle(hasOAuth ? .green : .secondary)
+                    if hasOAuth {
+                        let emailSuffix = manager.claudeOAuthEmail.map { " (\($0))" } ?? ""
+                        Text("Claude OAuth подключён\(emailSuffix)")
+                            .font(.system(size: 11.5))
+                    } else {
+                        Text("Claude OAuth не авторизован")
+                            .font(.system(size: 11.5))
+                    }
+                }
+
+                if !hasOAuth, ClaudeOAuthService.hasClaudeCodeCredentialsOnDisk() {
+                    HStack(spacing: 6) {
+                        Image(systemName: "doc.text")
+                            .foregroundStyle(.secondary)
+                        Text("Найдены credentials Claude Code — подхватятся при обновлении")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.75)
+            )
+
+            HStack(spacing: 8) {
+                Button {
+                    manager.onOpenWebAuth?(provider.id)
+                } label: {
+                    Label("Войти в браузере", systemImage: "safari")
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button {
+                    Task {
+                        await manager.clearClaudeSession()
+                        claudeAuthSuccess = true
+                        claudeAuthMessage = "Сессия Claude сброшена."
+                    }
+                } label: {
+                    Text("Выйти")
+                }
+                .buttonStyle(.bordered)
+            }
+
+            if let claudeAuthMessage {
+                Text(claudeAuthMessage)
+                    .font(.system(size: 11))
+                    .foregroundStyle(claudeAuthSuccess ? .green : .orange)
+            }
+
+            Text("Лимиты 5ч и неделя через Claude / Claude Code OAuth (`api/oauth/usage`). Можно войти в браузере или использовать уже авторизованный Claude Code.")
+                .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.75)
-        )
     }
 
     private var customHTTPSection: some View {
