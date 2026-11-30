@@ -153,13 +153,16 @@ public struct SettingsView: View {
                                 manager.saveSettings()
                             }
                         ),
-                        in: 0.55...1.0,
+                        in: 0.40...1.0,
                         step: 0.01
                     )
                     Text("\(Int((manager.settings.widgetOpacity * 100).rounded()))%")
                         .monospacedDigit()
                         .frame(width: 42, alignment: .trailing)
                 }
+                Text("Ползунок меняет прозрачность всего окна виджета на рабочем столе.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Меню-бар и обновления") {
@@ -174,6 +177,32 @@ public struct SettingsView: View {
                         Text(mode.title).tag(mode)
                     }
                 }
+
+                Picker("Провайдер в трее", selection: Binding(
+                    get: { manager.settings.menuBarProviderId ?? "" },
+                    set: {
+                        manager.settings.menuBarProviderId = $0.isEmpty ? nil : $0
+                        manager.saveSettings()
+                    }
+                )) {
+                    Text("Первый активный").tag("")
+                    ForEach(manager.settings.providers.filter(\.isEnabled)) { provider in
+                        Text(provider.name).tag(provider.id)
+                    }
+                }
+
+                Picker("Какой % в трее", selection: Binding(
+                    get: { manager.settings.menuBarMetric },
+                    set: {
+                        manager.settings.menuBarMetric = $0
+                        manager.saveSettings()
+                    }
+                )) {
+                    ForEach(MenuBarMetric.allCases, id: \.self) { metric in
+                        Text(metric.title).tag(metric)
+                    }
+                }
+                .disabled(manager.settings.menuBarDisplayMode != .iconAndPercent)
 
                 Picker("Автообновление", selection: Binding(
                     get: { manager.settings.refreshIntervalSeconds },

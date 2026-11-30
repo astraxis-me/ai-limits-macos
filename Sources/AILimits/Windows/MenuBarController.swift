@@ -49,10 +49,7 @@ public final class MenuBarController: NSObject {
             return
         }
 
-        let primary = manager.enabledProviders.first { manager.snapshots[$0.id] != nil }
-            ?? manager.enabledProviders.first
-
-        guard let primary, let snap = manager.snapshots[primary.id] else {
+        guard let snap = selectedMenuBarSnapshot() else {
             button.title = ""
             return
         }
@@ -69,13 +66,7 @@ public final class MenuBarController: NSObject {
         case .iconOnly:
             button.title = ""
         case .iconAndPercent:
-            if let fiveText {
-                button.title = " \(fiveText)"
-            } else if let weekText {
-                button.title = " \(weekText)"
-            } else {
-                button.title = ""
-            }
+            button.title = singlePercentTitle(fiveText: fiveText, weekText: weekText)
         case .compactDual:
             switch (fiveText, weekText) {
             case let (f?, w?):
@@ -87,6 +78,35 @@ public final class MenuBarController: NSObject {
             case (nil, nil):
                 button.title = ""
             }
+        }
+    }
+
+    private func selectedMenuBarSnapshot() -> UsageSnapshot? {
+        let preferredId = manager.settings.menuBarProviderId?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let preferredId, !preferredId.isEmpty,
+           manager.enabledProviders.contains(where: { $0.id == preferredId }),
+           let snap = manager.snapshots[preferredId] {
+            return snap
+        }
+        if let firstWithData = manager.enabledProviders.first(where: { manager.snapshots[$0.id] != nil }) {
+            return manager.snapshots[firstWithData.id]
+        }
+        return nil
+    }
+
+    private func singlePercentTitle(fiveText: String?, weekText: String?) -> String {
+        switch manager.settings.menuBarMetric {
+        case .fiveHour:
+            if let fiveText { return " \(fiveText)" }
+            return weekText.map { " \($0)" } ?? ""
+        case .weekly:
+            if let weekText { return " \(weekText)" }
+            return fiveText.map { " \($0)" } ?? ""
+        case .auto:
+            if let fiveText { return " \(fiveText)" }
+            if let weekText { return " \(weekText)" }
+            return ""
         }
     }
 

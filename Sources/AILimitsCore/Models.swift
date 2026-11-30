@@ -334,9 +334,23 @@ public enum MenuBarDisplayMode: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .iconAndPercent: return "Иконка и % (5ч)"
+        case .iconAndPercent: return "Иконка и один %"
         case .compactDual: return "Иконка и 5ч / Нед"
         case .iconOnly: return "Только иконка"
+        }
+    }
+}
+
+public enum MenuBarMetric: String, Codable, CaseIterable, Sendable {
+    case auto
+    case fiveHour
+    case weekly
+
+    public var title: String {
+        switch self {
+        case .auto: return "Авто (5ч, иначе неделя)"
+        case .fiveHour: return "Окно 5 часов"
+        case .weekly: return "Неделя"
         }
     }
 }
@@ -349,6 +363,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var showRemainingPercent: Bool
     public var widgetOpacity: Double
     public var menuBarDisplayMode: MenuBarDisplayMode
+    /// `nil` / empty → first enabled provider that has a snapshot.
+    public var menuBarProviderId: String?
+    public var menuBarMetric: MenuBarMetric
     public var widgetOriginX: Double?
     public var widgetOriginY: Double?
     public var providers: [ProviderConfig]
@@ -361,6 +378,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         showRemainingPercent: Bool = true,
         widgetOpacity: Double = 0.94,
         menuBarDisplayMode: MenuBarDisplayMode = .iconAndPercent,
+        menuBarProviderId: String? = nil,
+        menuBarMetric: MenuBarMetric = .auto,
         widgetOriginX: Double? = nil,
         widgetOriginY: Double? = nil,
         providers: [ProviderConfig] = ProviderConfig.defaultProviders()
@@ -372,8 +391,32 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.showRemainingPercent = showRemainingPercent
         self.widgetOpacity = widgetOpacity
         self.menuBarDisplayMode = menuBarDisplayMode
+        self.menuBarProviderId = menuBarProviderId
+        self.menuBarMetric = menuBarMetric
         self.widgetOriginX = widgetOriginX
         self.widgetOriginY = widgetOriginY
         self.providers = providers
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case refreshIntervalSeconds, showDesktopWidget, widgetLevel, compactWidget
+        case showRemainingPercent, widgetOpacity, menuBarDisplayMode
+        case menuBarProviderId, menuBarMetric, widgetOriginX, widgetOriginY, providers
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        refreshIntervalSeconds = try c.decodeIfPresent(Int.self, forKey: .refreshIntervalSeconds) ?? 300
+        showDesktopWidget = try c.decodeIfPresent(Bool.self, forKey: .showDesktopWidget) ?? true
+        widgetLevel = try c.decodeIfPresent(WidgetLevelMode.self, forKey: .widgetLevel) ?? .desktopPinned
+        compactWidget = try c.decodeIfPresent(Bool.self, forKey: .compactWidget) ?? false
+        showRemainingPercent = try c.decodeIfPresent(Bool.self, forKey: .showRemainingPercent) ?? true
+        widgetOpacity = try c.decodeIfPresent(Double.self, forKey: .widgetOpacity) ?? 0.94
+        menuBarDisplayMode = try c.decodeIfPresent(MenuBarDisplayMode.self, forKey: .menuBarDisplayMode) ?? .iconAndPercent
+        menuBarProviderId = try c.decodeIfPresent(String.self, forKey: .menuBarProviderId)
+        menuBarMetric = try c.decodeIfPresent(MenuBarMetric.self, forKey: .menuBarMetric) ?? .auto
+        widgetOriginX = try c.decodeIfPresent(Double.self, forKey: .widgetOriginX)
+        widgetOriginY = try c.decodeIfPresent(Double.self, forKey: .widgetOriginY)
+        providers = try c.decodeIfPresent([ProviderConfig].self, forKey: .providers) ?? ProviderConfig.defaultProviders()
     }
 }

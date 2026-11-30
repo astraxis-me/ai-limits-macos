@@ -41,6 +41,8 @@ public final class FloatingWidgetController: NSObject, NSWindowDelegate {
             ensurePanel()
             guard let panel else { return }
             updateLevel(for: panel)
+            // NSVisualEffectView ignores SwiftUI .opacity — drive the panel alpha instead.
+            panel.alphaValue = max(0.35, min(1.0, manager.settings.widgetOpacity))
             if !panel.isVisible {
                 panel.orderFront(nil)
             }

@@ -463,6 +463,44 @@ struct AILimitsTests {
         #expect(abs((snap.weekly?.remainingPercent ?? -1) - 61) < 0.1)
     }
 
+    @Test("Antigravity parser skips Claude / Anthropic groups")
+    func testAntigravitySkipsClaudeGroups() throws {
+        let json: [String: Any] = [
+            "response": [
+                "groups": [
+                    [
+                        "displayName": "Claude Models",
+                        "buckets": [
+                            [
+                                "bucketId": "claude-5h",
+                                "displayName": "Claude 5h",
+                                "window": "5h",
+                                "remainingFraction": 0.5,
+                            ],
+                        ],
+                    ],
+                    [
+                        "displayName": "Gemini Models",
+                        "buckets": [
+                            [
+                                "bucketId": "gemini-5h",
+                                "displayName": "Five Hour Limit",
+                                "window": "5h",
+                                "remainingFraction": 0.8,
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+        ]
+        let snap = try #require(
+            AntigravityQuotaParser.parse(json: json, rawJSON: "{}", email: "u@g.com")
+        )
+        #expect(snap.extraWindows.isEmpty)
+        #expect(abs((snap.fiveHour?.remainingPercent ?? -1) - 80) < 0.1)
+        #expect(!(snap.fiveHour?.title.lowercased().contains("claude") ?? false))
+    }
+
     @Test("ChatGPT wham/usage maps windows by limit_window_seconds")
     func testChatGPTWhamWindowClassification() throws {
         let json: [String: Any] = [

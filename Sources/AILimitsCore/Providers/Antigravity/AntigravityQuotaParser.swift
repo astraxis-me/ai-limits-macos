@@ -11,10 +11,19 @@ public enum AntigravityQuotaParser {
 
         for group in groups {
             let groupName = (group["displayName"] as? String) ?? (group["name"] as? String) ?? ""
+            // Gemini/Antigravity widget shows Gemini quotas only — skip Claude/Anthropic buckets.
+            if shouldSkipGroup(groupName) {
+                continue
+            }
             let buckets = (group["buckets"] as? [[String: Any]]) ?? []
             let isGeminiGroup = groupName.localizedCaseInsensitiveContains("gemini")
 
             for bucket in buckets {
+                let bucketId = ((bucket["bucketId"] as? String) ?? (bucket["id"] as? String) ?? "")
+                let bucketName = (bucket["displayName"] as? String) ?? (bucket["name"] as? String) ?? ""
+                if shouldSkipGroup("\(bucketId) \(bucketName)") {
+                    continue
+                }
                 guard let window = parseBucket(bucket, groupName: groupName, preferGeminiPrimary: isGeminiGroup) else {
                     continue
                 }
@@ -28,6 +37,7 @@ public enum AntigravityQuotaParser {
                         extraWindows.append(window)
                     }
                 } else {
+                    // Non-Gemini non-Claude groups (e.g. other models) stay as extras.
                     extraWindows.append(window)
                 }
             }
@@ -45,6 +55,11 @@ public enum AntigravityQuotaParser {
             sourceLabel: "Antigravity OAuth",
             rawDebugJSON: rawJSON
         )
+    }
+
+    private static func shouldSkipGroup(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower.contains("claude") || lower.contains("anthropic")
     }
 
     private static func extractGroups(from json: Any) -> [[String: Any]] {

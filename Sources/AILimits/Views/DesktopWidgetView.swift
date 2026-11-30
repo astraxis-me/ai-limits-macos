@@ -10,7 +10,7 @@ public struct DesktopWidgetView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: manager.settings.compactWidget ? 8 : 12) {
             // Drag-anywhere header
             HStack(spacing: 8) {
                 Image(systemName: "gauge.with.dots.needle.67percent")
@@ -92,7 +92,7 @@ public struct DesktopWidgetView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
             } else {
-                VStack(spacing: 10) {
+                VStack(spacing: manager.settings.compactWidget ? 6 : 10) {
                     ForEach(manager.enabledProviders) { provider in
                         ProviderCardView(
                             config: provider,
@@ -108,11 +108,10 @@ public struct DesktopWidgetView: View {
                 }
             }
         }
-        .padding(15)
-        .frame(width: manager.settings.compactWidget ? 282 : 318)
+        .padding(manager.settings.compactWidget ? 11 : 15)
+        .frame(width: manager.settings.compactWidget ? 268 : 318)
         .background(GlassBackground(cornerRadius: 20))
         .environment(\.colorScheme, .light)
-        .opacity(manager.settings.widgetOpacity)
         .onHover { hovering in
             withAnimation(.easeInOut(duration: 0.15)) {
                 isHovering = hovering
