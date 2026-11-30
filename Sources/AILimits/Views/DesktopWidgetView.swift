@@ -10,20 +10,21 @@ public struct DesktopWidgetView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             // Drag-anywhere header
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 Image(systemName: "gauge.with.dots.needle.67percent")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Color(hex: "#38BDF8"))
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Color(hex: "#0284C7"))
 
                 Text("AI Лимиты")
-                    .font(.system(size: 12.5, weight: .bold))
+                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.primary.opacity(0.92))
 
                 if !manager.settings.compactWidget {
                     Text(manager.settings.showRemainingPercent ? "осталось" : "использовано")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(Color.primary.opacity(0.45))
                 }
 
                 Spacer(minLength: 4)
@@ -91,7 +92,7 @@ public struct DesktopWidgetView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
             } else {
-                VStack(spacing: 8) {
+                VStack(spacing: 10) {
                     ForEach(manager.enabledProviders) { provider in
                         ProviderCardView(
                             config: provider,
@@ -107,9 +108,9 @@ public struct DesktopWidgetView: View {
                 }
             }
         }
-        .padding(14)
-        .frame(width: manager.settings.compactWidget ? 276 : 310)
-        .background(GlassBackground(cornerRadius: 20))
+        .padding(15)
+        .frame(width: manager.settings.compactWidget ? 282 : 318)
+        .background(GlassBackground(cornerRadius: 22))
         .opacity(manager.settings.widgetOpacity)
         .onHover { hovering in
             withAnimation(.easeInOut(duration: 0.15)) {

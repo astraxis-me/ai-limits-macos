@@ -14,14 +14,15 @@ public struct MenuBarPopoverView: View {
             // Header
             HStack(spacing: 8) {
                 Image(systemName: "gauge.with.dots.needle.67percent")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color(hex: "#38BDF8"))
-                VStack(alignment: .leading, spacing: 1) {
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Color(hex: "#0284C7"))
+                VStack(alignment: .leading, spacing: 2) {
                     Text("AI Лимиты")
-                        .font(.system(size: 13.5, weight: .bold))
+                        .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color.primary.opacity(0.92))
                     Text("Обновлено: \(Formatting.relativeUpdatedString(from: manager.lastRefreshDate))")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(Color.primary.opacity(0.5))
                 }
                 Spacer()
                 Button {
@@ -48,7 +49,7 @@ public struct MenuBarPopoverView: View {
             Divider()
 
             ScrollView {
-                VStack(spacing: 9) {
+                VStack(spacing: 11) {
                     if manager.enabledProviders.isEmpty {
                         Text("Включите хотя бы одного провайдера в настройках")
                             .font(.system(size: 12))
@@ -133,7 +134,7 @@ public struct MenuBarPopoverView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
         }
-        .frame(width: 340)
-        .background(GlassBackground(cornerRadius: 16))
+        .frame(width: 348)
+        .background(GlassBackground(cornerRadius: 18))
     }
 }

@@ -33,31 +33,87 @@ public struct VisualEffectView: NSViewRepresentable {
 }
 
 public struct GlassBackground: View {
-  public var cornerRadius: CGFloat = 20
-  public init(cornerRadius: CGFloat = 20) {
-    self.cornerRadius = cornerRadius
-  }
-  public var body: some View {
-    ZStack {
-      VisualEffectView(material: .popover, blendingMode: .behindWindow, state: .active)
-      RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        .fill(
-          LinearGradient(
-            colors: [
-              Color.white.opacity(0.55),
-              Color.white.opacity(0.18)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-          )
+    public var cornerRadius: CGFloat = 20
+
+    public init(cornerRadius: CGFloat = 20) {
+        self.cornerRadius = cornerRadius
+    }
+
+    public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        ZStack {
+            VisualEffectView(material: .hudWindow, blendingMode: .behindWindow, state: .active)
+            shape.fill(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(0.72),
+                        Color.white.opacity(0.38),
+                        Color.white.opacity(0.22)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            // Soft specular highlight along the top edge
+            shape.fill(
+                LinearGradient(
+                    colors: [Color.white.opacity(0.55), Color.white.opacity(0)],
+                    startPoint: .top,
+                    endPoint: .center
+                )
+            )
+        }
+        .clipShape(shape)
+        .overlay(
+            shape.strokeBorder(Color.black.opacity(0.18), lineWidth: 1)
+        )
+        .overlay(
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [Color.white.opacity(0.95), Color.white.opacity(0.35)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1.25
+            )
+            .padding(0.5)
+        )
+        .shadow(color: Color.black.opacity(0.18), radius: 18, x: 0, y: 8)
+    }
+}
+
+public struct GlassCardBackground: View {
+    public var cornerRadius: CGFloat = 14
+    public var accent: Color = .clear
+
+    public init(cornerRadius: CGFloat = 14, accent: Color = .clear) {
+        self.cornerRadius = cornerRadius
+        self.accent = accent
+    }
+
+    public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        ZStack {
+            shape.fill(Color.white.opacity(0.42))
+            shape.fill(
+                LinearGradient(
+                    colors: [Color.white.opacity(0.55), Color.white.opacity(0.12)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            if accent != .clear {
+                shape.fill(accent.opacity(0.06))
+            }
+        }
+        .overlay(
+            shape.strokeBorder(Color.black.opacity(0.14), lineWidth: 1)
+        )
+        .overlay(
+            shape.strokeBorder(Color.white.opacity(0.85), lineWidth: 1)
+                .padding(0.6)
         )
     }
-    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-    .overlay(
-      RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        .strokeBorder(Color.white.opacity(0.65), lineWidth: 1)
-    )
-  }
 }
 
 public extension Color {
@@ -111,11 +167,11 @@ public struct LimitProgressBar: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 3 : 4) {
+        VStack(alignment: .leading, spacing: compact ? 4 : 5) {
             HStack(spacing: 6) {
                 Text(window.title)
-                    .font(.system(size: compact ? 11 : 11.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: compact ? 11 : 11.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.primary.opacity(0.72))
                     .lineLimit(1)
 
                 if let used = window.usedValue, let limit = window.limitValue {
@@ -123,19 +179,19 @@ public struct LimitProgressBar: View {
                     let unitText = window.unit.map { " \($0)" } ?? ""
                     Text("\(Formatting.formatCount(displayVal))/\(Formatting.formatCount(limit))\(unitText)")
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color.primary.opacity(0.45))
                 }
 
                 Spacer(minLength: 4)
 
                 if let resetsAt = window.resetsAt {
                     Text("↻ \(Formatting.countdownString(to: resetsAt))")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Color.primary.opacity(0.55))
                 }
 
                 Text(Formatting.formatPercent(displayedPercent))
-                    .font(.system(size: compact ? 11.5 : 12, weight: .bold, design: .rounded))
+                    .font(.system(size: compact ? 12.5 : 13.5, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(statusColor)
             }
@@ -143,21 +199,26 @@ public struct LimitProgressBar: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule(style: .continuous)
-                        .fill(Color.primary.opacity(0.11))
+                        .fill(Color.primary.opacity(0.12))
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .strokeBorder(Color.black.opacity(0.08), lineWidth: 0.5)
+                        )
 
                     let fraction = max(0.0, min(1.0, displayedPercent / 100.0))
                     Capsule(style: .continuous)
                         .fill(
                             LinearGradient(
-                                colors: [statusColor.opacity(0.85), statusColor],
+                                colors: [statusColor.opacity(0.75), statusColor],
                                 startPoint: .leading,
                                 endPoint: .trailing
                             )
                         )
-                        .frame(width: max(fraction > 0 ? 4 : 0, geo.size.width * fraction))
+                        .frame(width: max(fraction > 0 ? 5 : 0, geo.size.width * fraction))
+                        .shadow(color: statusColor.opacity(0.35), radius: 2, x: 0, y: 0)
                 }
             }
-            .frame(height: compact ? 5 : 6.5)
+            .frame(height: compact ? 6 : 7.5)
         }
     }
 }
@@ -209,23 +270,35 @@ public struct ProviderCardView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: compact ? 6 : 8) {
             // Header
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 Image(systemName: config.symbolName)
-                    .font(.system(size: compact ? 12.5 : 13.5, weight: .semibold))
+                    .font(.system(size: compact ? 12.5 : 13.5, weight: .bold))
                     .foregroundStyle(accent)
-                    .frame(width: 20, height: 20)
-                    .background(accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .frame(width: 22, height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(accent.opacity(0.18))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(accent.opacity(0.35), lineWidth: 0.75)
+                            )
+                    )
 
                 Text(config.name)
-                    .font(.system(size: compact ? 12.5 : 13, weight: .semibold))
+                    .font(.system(size: compact ? 13 : 13.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.primary.opacity(0.92))
                     .lineLimit(1)
 
                 if let plan = snapshot?.planName {
                     Text(plan)
-                        .font(.system(size: 10, weight: .semibold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(accent.opacity(0.16), in: Capsule())
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(accent.opacity(0.16))
+                                .overlay(Capsule(style: .continuous).strokeBorder(accent.opacity(0.4), lineWidth: 0.75))
+                        )
                         .foregroundStyle(accent)
                         .lineLimit(1)
                 }
@@ -359,33 +432,26 @@ public struct ProviderCardView: View {
                 .padding(.vertical, 4)
             }
 
-            if !compact, let snapshot, snapshot.fiveHour != nil || snapshot.weekly != nil {
+            if !compact, let snapshot, snapshot.fiveHour != nil || snapshot.weekly != nil || !snapshot.extraWindows.isEmpty {
                 HStack(spacing: 6) {
                     Text(snapshot.sourceLabel)
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.primary.opacity(0.42))
                     if let acc = snapshot.accountLabel {
                         Text("• \(acc)")
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(.tertiary)
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(Color.primary.opacity(0.42))
                             .lineLimit(1)
                     }
                     Spacer()
                     Text(Formatting.relativeUpdatedString(from: snapshot.fetchedAt))
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Color.primary.opacity(0.42))
                 }
             }
         }
-        .padding(compact ? 10 : 12)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.white.opacity(0.28))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.45), lineWidth: 0.8)
-        )
+        .padding(compact ? 11 : 13)
+        .background(GlassCardBackground(cornerRadius: 14, accent: accent))
     }
 
     private var needsAuthMessage: String {
