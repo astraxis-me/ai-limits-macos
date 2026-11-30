@@ -32,8 +32,7 @@ public struct VisualEffectView: NSViewRepresentable {
     }
 }
 
-/// Light Liquid Glass shell. Always paired with `.environment(\.colorScheme, .light)`
-/// so labels stay dark and readable on the frosted surface.
+/// System Control Center / menu-bar popover glass (vibrancy, no milky overlay).
 public struct GlassBackground: View {
     public var cornerRadius: CGFloat = 20
 
@@ -43,18 +42,16 @@ public struct GlassBackground: View {
 
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        ZStack {
-            VisualEffectView(material: .menu, blendingMode: .behindWindow, state: .active)
-            shape.fill(Color.white.opacity(0.55))
-        }
-        .clipShape(shape)
-        .overlay(
-            shape.strokeBorder(Color(white: 0.55).opacity(0.55), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.22), radius: 14, x: 0, y: 6)
+        VisualEffectView(material: .hudWindow, blendingMode: .behindWindow, state: .active)
+            .clipShape(shape)
+            .overlay(
+                shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
+            )
+            .shadow(color: .black.opacity(0.28), radius: 18, x: 0, y: 8)
     }
 }
 
+/// Nested Control Center tile — soft vibrancy fill, no opaque white card.
 public struct GlassCardBackground: View {
     public var cornerRadius: CGFloat = 12
     public var accent: Color = .clear
@@ -67,13 +64,14 @@ public struct GlassCardBackground: View {
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         ZStack {
-            shape.fill(Color.white.opacity(0.78))
+            shape.fill(.ultraThinMaterial)
+            shape.fill(Color.primary.opacity(0.05))
             if accent != .clear {
-                shape.fill(accent.opacity(0.05))
+                shape.fill(accent.opacity(0.06))
             }
         }
         .overlay(
-            shape.strokeBorder(Color(white: 0.35).opacity(0.28), lineWidth: 1)
+            shape.strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.6)
         )
     }
 }
@@ -133,7 +131,7 @@ public struct LimitProgressBar: View {
             HStack(spacing: 6) {
                 Text(window.title)
                     .font(.system(size: compact ? 11 : 12, weight: .semibold))
-                    .foregroundStyle(Color(white: 0.28))
+                    .foregroundStyle(.primary.opacity(0.85))
                     .lineLimit(1)
 
                 if let used = window.usedValue, let limit = window.limitValue {
@@ -141,7 +139,7 @@ public struct LimitProgressBar: View {
                     let unitText = window.unit.map { " \($0)" } ?? ""
                     Text("\(Formatting.formatCount(displayVal))/\(Formatting.formatCount(limit))\(unitText)")
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Color(white: 0.42))
+                        .foregroundStyle(.secondary)
                 }
 
                 Spacer(minLength: 4)
@@ -149,7 +147,7 @@ public struct LimitProgressBar: View {
                 if let resetsAt = window.resetsAt {
                     Text("↻ \(Formatting.countdownString(to: resetsAt))")
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Color(white: 0.4))
+                        .foregroundStyle(.secondary)
                 }
 
                 Text(Formatting.formatPercent(displayedPercent))
@@ -161,7 +159,7 @@ public struct LimitProgressBar: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule(style: .continuous)
-                        .fill(Color(white: 0.82))
+                        .fill(Color.primary.opacity(0.12))
 
                     let fraction = max(0.0, min(1.0, displayedPercent / 100.0))
                     Capsule(style: .continuous)
@@ -169,28 +167,7 @@ public struct LimitProgressBar: View {
                         .frame(width: max(fraction > 0 ? 5 : 0, geo.size.width * fraction))
                 }
             }
-            .frame(height: compact ? 7 : 8)
-        }
-    }
-}
-
-public struct PlaceholderLimitRow: View {
-    public let title: String
-
-    public var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text("—")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.tertiary)
-            }
-            Capsule(style: .continuous)
-                .fill(Color.primary.opacity(0.08))
-                .frame(height: 5)
+            .frame(height: compact ? 6 : 7)
         }
     }
 }
@@ -218,37 +195,42 @@ public struct ProviderCardView: View {
         }
     }
 
+    private var visibleWindows: [LimitWindow] {
+        guard let snapshot else { return [] }
+        var rows: [LimitWindow] = []
+        if let fiveHour = snapshot.fiveHour { rows.append(fiveHour) }
+        if let weekly = snapshot.weekly { rows.append(weekly) }
+        let extrasLimit = compact ? 3 : 4
+        rows.append(contentsOf: snapshot.extraWindows.prefix(extrasLimit))
+        return rows
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: compact ? 6 : 8) {
             // Header
             HStack(spacing: 8) {
                 Image(systemName: config.symbolName)
-                    .font(.system(size: compact ? 12.5 : 13.5, weight: .bold))
+                    .font(.system(size: compact ? 12.5 : 13.5, weight: .semibold))
                     .foregroundStyle(accent)
                     .frame(width: 22, height: 22)
                     .background(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
                             .fill(accent.opacity(0.18))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .strokeBorder(accent.opacity(0.35), lineWidth: 0.75)
-                            )
                     )
 
                 Text(config.name)
-                    .font(.system(size: compact ? 13 : 14, weight: .bold))
-                    .foregroundStyle(Color(white: 0.12))
+                    .font(.system(size: compact ? 13 : 14, weight: .semibold))
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
 
                 if let plan = snapshot?.planName {
                     Text(plan)
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2.5)
                         .background(
                             Capsule(style: .continuous)
                                 .fill(accent.opacity(0.16))
-                                .overlay(Capsule(style: .continuous).strokeBorder(accent.opacity(0.4), lineWidth: 0.75))
                         )
                         .foregroundStyle(accent)
                         .lineLimit(1)
@@ -264,7 +246,7 @@ public struct ProviderCardView: View {
                 HStack(spacing: 8) {
                     Text(needsAuthMessage)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color(white: 0.35))
+                        .foregroundStyle(.secondary)
                     Spacer()
                     Button(action: onAuthenticate) {
                         Text("Подключить")
@@ -282,46 +264,22 @@ public struct ProviderCardView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "clock.badge.checkmark")
                         .font(.system(size: 11))
-                        .foregroundStyle(Color(white: 0.4))
+                        .foregroundStyle(.secondary)
                     Text("Скоро")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color(white: 0.4))
+                        .foregroundStyle(.secondary)
                     Spacer(minLength: 4)
                 }
                 .padding(.vertical, 2)
-            } else if let snapshot, (snapshot.fiveHour != nil || snapshot.weekly != nil || !snapshot.extraWindows.isEmpty) {
+            } else if !visibleWindows.isEmpty {
                 VStack(spacing: compact ? 6 : 7) {
-                    if let fiveHour = snapshot.fiveHour {
+                    ForEach(visibleWindows) { window in
                         LimitProgressBar(
-                            window: fiveHour,
+                            window: window,
                             showRemaining: showRemaining,
                             compact: compact,
                             accentColor: accent
                         )
-                    } else {
-                        PlaceholderLimitRow(title: "5ч")
-                    }
-
-                    if let weekly = snapshot.weekly {
-                        LimitProgressBar(
-                            window: weekly,
-                            showRemaining: showRemaining,
-                            compact: compact,
-                            accentColor: accent
-                        )
-                    } else {
-                        PlaceholderLimitRow(title: "Неделя")
-                    }
-
-                    if !compact && !snapshot.extraWindows.isEmpty {
-                        ForEach(snapshot.extraWindows.prefix(2)) { extra in
-                            LimitProgressBar(
-                                window: extra,
-                                showRemaining: showRemaining,
-                                compact: true,
-                                accentColor: accent
-                            )
-                        }
                     }
                 }
 
@@ -340,7 +298,7 @@ public struct ProviderCardView: View {
                 HStack(spacing: 8) {
                     Text(needsAuthMessage)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color(white: 0.35))
+                        .foregroundStyle(.secondary)
                     Spacer()
                     Button(action: usesBrowserConnect ? onAuthenticate : onOpenSettings) {
                         Text(usesBrowserConnect ? "Подключить" : "Настроить")
@@ -383,26 +341,26 @@ public struct ProviderCardView: View {
                 .padding(.vertical, 4)
             }
 
-            if !compact, let snapshot, snapshot.fiveHour != nil || snapshot.weekly != nil || !snapshot.extraWindows.isEmpty {
+            if !compact, let snapshot, !visibleWindows.isEmpty {
                 HStack(spacing: 6) {
                     Text(snapshot.sourceLabel)
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Color(white: 0.42))
+                        .foregroundStyle(.tertiary)
                     if let acc = snapshot.accountLabel {
                         Text("• \(acc)")
                             .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(Color(white: 0.42))
+                            .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
                     Spacer()
                     Text(Formatting.relativeUpdatedString(from: snapshot.fetchedAt))
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Color(white: 0.42))
+                        .foregroundStyle(.tertiary)
                 }
             }
         }
-        .padding(compact ? 11 : 13)
-        .background(GlassCardBackground(cornerRadius: 12, accent: accent))
+        .padding(compact ? 10 : 12)
+        .background(GlassCardBackground(cornerRadius: 14, accent: accent))
     }
 
     private var needsAuthMessage: String {

@@ -115,6 +115,7 @@ public enum GrokParsers {
 
             switch window.kind {
             case .fiveHour:
+                // Only keep explicitly labeled 5h periods (rare on consumer Unified billing).
                 if fiveHour == nil {
                     fiveHour = window
                 } else {
@@ -126,15 +127,8 @@ public enum GrokParsers {
                 } else {
                     extra.append(window)
                 }
-            case .session(let seconds):
-                if seconds <= 12 * 3600, fiveHour == nil {
-                    fiveHour = window
-                } else if seconds >= 3 * 86_400, weekly == nil {
-                    weekly = window
-                } else {
-                    extra.append(window)
-                }
-            case .custom:
+            case .session, .custom:
+                // Short rolling/API rate windows are not consumer "5ч" limits — keep as named rows.
                 extra.append(window)
             }
         }
@@ -266,7 +260,8 @@ public enum GrokParsers {
                             windowSeconds: window.windowSeconds
                         )
                     }
-                } else if fiveHour == nil {
+                } else if case .fiveHour = window.kind, fiveHour == nil {
+                    // Explicit five-hour period only — do not invent "5ч" from generic rate windows.
                     fiveHour = window
                 } else if !extra.contains(where: { $0.id == window.id || $0.title == window.title }) {
                     extra.append(window)
@@ -496,23 +491,22 @@ public enum GrokParsers {
         if lower.contains("week") || lower.contains("7d") || lower.contains("нед") || lower.contains("usage_period_type_weekly") {
             return .weekly
         }
-        if lower.contains("5h") || lower.contains("five") || lower.contains("5_hour") || lower.contains("5 ч") || lower.contains("5ч")
-            || lower.contains("usage_period_type_five") {
+        // Require an explicit five-hour label — Grok consumer UI has no standalone "5ч" quota.
+        // API rate windows of ~18000s are shown as named session rows instead.
+        if lower.contains("five_hour") || lower.contains("five-hour") || lower.contains("usage_period_type_five")
+            || lower == "5h" || lower.contains("5_hour") || lower.contains("5 час") {
             return .fiveHour
         }
         if let windowSeconds {
             if windowSeconds >= 3 * 86_400 && windowSeconds <= 10 * 86_400 {
                 return .weekly
             }
-            if abs(windowSeconds - 18_000) <= 600 {
-                return .fiveHour
-            }
             if windowSeconds > 0 {
                 return .session(seconds: windowSeconds)
             }
         }
         if lower.contains("default") || lower.contains("session") || lower.contains("rolling") || lower.contains("primary") {
-            return .session(seconds: windowSeconds ?? 18_000)
+            return .session(seconds: windowSeconds ?? 0)
         }
         return .custom(label)
     }
@@ -524,15 +518,22 @@ public enum GrokParsers {
         case .weekly:
             return "Неделя"
         case .session(let secs):
-            let duration = Formatting.windowDurationShortLabel(seconds: secs)
+            let duration = secs > 0 ? Formatting.windowDurationShortLabel(seconds: secs) : nil
             let lower = label.lowercased()
+            let base: String
             if lower.contains("reason") || lower.contains("think") {
-                return "Thinking (\(duration))"
+                base = "Thinking"
+            } else if lower.contains("default") || lower.contains("базов") {
+                base = "Базовый"
+            } else if lower.contains("grok-4") {
+                base = "Grok 4"
+            } else {
+                base = prettifyLabel(label)
             }
-            if lower.contains("grok-4") {
-                return "Grok 4 (\(duration))"
+            if let duration, !base.contains(duration) {
+                return "\(base) · \(duration)"
             }
-            return duration
+            return base
         case .custom:
             return prettifyLabel(label)
         }

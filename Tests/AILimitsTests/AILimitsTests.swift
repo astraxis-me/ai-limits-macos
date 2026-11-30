@@ -146,12 +146,33 @@ struct AILimitsTests {
         )
 
         #expect(snapshot.planName == "SuperGrok Heavy")
-        #expect(abs((snapshot.fiveHour?.usedPercent ?? -1) - 20.0) < 0.01)
-        #expect(abs((snapshot.fiveHour?.remainingPercent ?? -1) - 80.0) < 0.01)
-        #expect(snapshot.fiveHour?.resetsAt != nil)
+        // Rate-limit windows are extras with duration labels — not a fake consumer "5ч" slot.
+        #expect(snapshot.fiveHour == nil)
         #expect(abs((snapshot.weekly?.usedPercent ?? -1) - 32.5) < 0.01)
-        #expect(snapshot.extraWindows.count == 1)
-        #expect(abs((snapshot.extraWindows.first?.usedPercent ?? -1) - 75.0) < 0.01)
+        #expect(snapshot.extraWindows.count == 2)
+        #expect(snapshot.extraWindows.contains(where: { abs($0.usedPercent - 20.0) < 0.01 }))
+        #expect(snapshot.extraWindows.contains(where: { abs($0.usedPercent - 75.0) < 0.01 }))
+    }
+
+    @Test("OAuth Unified billing never invents a 5h window from productUsage")
+    func testOAuthBillingNoFakeFiveHour() throws {
+        let json: [String: Any] = [
+            "config": [
+                "currentPeriod": ["type": "USAGE_PERIOD_TYPE_WEEKLY"],
+                "creditUsagePercent": 28.0,
+                "productUsage": [
+                    ["product": "GrokBot", "usagePercent": 41.0],
+                    ["product": "Cursor", "usagePercent": 8.0],
+                ],
+                "isUnifiedBillingUser": true,
+            ]
+        ]
+        let snapshot = try #require(
+            GrokParsers.parseACPBillingPayload(jsonObject: json, identity: nil, rawJSON: "{}")
+        )
+        #expect(snapshot.fiveHour == nil)
+        #expect(abs((snapshot.weekly?.usedPercent ?? -1) - 28.0) < 0.01)
+        #expect(snapshot.extraWindows.count >= 2)
     }
 
     @Test("JSONPathExtractor reads nested dicts and array indices")

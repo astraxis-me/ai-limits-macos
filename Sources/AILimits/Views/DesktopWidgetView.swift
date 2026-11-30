@@ -18,13 +18,13 @@ public struct DesktopWidgetView: View {
                     .foregroundStyle(Color(hex: "#0284C7"))
 
                 Text("AI Лимиты")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color(white: 0.12))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.primary)
 
                 if !manager.settings.compactWidget {
                     Text(manager.settings.showRemainingPercent ? "осталось" : "использовано")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color(white: 0.42))
+                        .foregroundStyle(.secondary)
                 }
 
                 Spacer(minLength: 4)
@@ -71,7 +71,7 @@ public struct DesktopWidgetView: View {
                         .buttonStyle(.plain)
                         .help("Настройки")
                     }
-                    .foregroundStyle(Color(white: 0.35))
+                    .foregroundStyle(.secondary)
                     .transition(.opacity)
                 }
             }
@@ -92,7 +92,7 @@ public struct DesktopWidgetView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
             } else {
-                VStack(spacing: manager.settings.compactWidget ? 6 : 10) {
+                VStack(spacing: manager.settings.compactWidget ? 6 : 8) {
                     ForEach(manager.enabledProviders) { provider in
                         ProviderCardView(
                             config: provider,
@@ -108,10 +108,9 @@ public struct DesktopWidgetView: View {
                 }
             }
         }
-        .padding(manager.settings.compactWidget ? 11 : 15)
+        .padding(manager.settings.compactWidget ? 10 : 12)
         .frame(width: manager.settings.compactWidget ? 268 : 318)
-        .background(GlassBackground(cornerRadius: 20))
-        .environment(\.colorScheme, .light)
+        .background(GlassBackground(cornerRadius: 18))
         .onHover { hovering in
             withAnimation(.easeInOut(duration: 0.15)) {
                 isHovering = hovering
