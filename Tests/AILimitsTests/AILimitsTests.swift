@@ -360,6 +360,14 @@ struct AILimitsTests {
         #expect(query["scope"] == GrokOAuthService.scope)
     }
 
+    @Test("Loopback callback parser accepts custom path prefix")
+    func testLoopbackCallbackPathPrefix() {
+        let raw = "GET /auth/callback?code=abc&state=xyz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+        let parsed = LoopbackOAuthServer.parseCallbackRequestTarget(raw, pathPrefix: "/auth/callback")
+        #expect(parsed?.code == "abc")
+        #expect(parsed?.state == "xyz")
+    }
+
     @Test("GrokOAuthService parses loopback HTTP callback and ignores favicon")
     func testParseOAuthCallbackRequest() throws {
         let validReq = "GET /callback?code=auth_code_99&state=st_abc HTTP/1.1\r\nHost: 127.0.0.1:56121\r\n\r\n"
