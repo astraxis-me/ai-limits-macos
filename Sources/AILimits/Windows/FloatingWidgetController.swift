@@ -8,17 +8,7 @@ private final class DraggableNonActivatingPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-private final class WidgetChromeView: NSView {
-    var onDragMoved: (() -> Void)?
-
-    override func mouseDown(with event: NSEvent) {
-        window?.performDrag(with: event)
-        onDragMoved?()
-    }
-
-    override var mouseDownCanMoveWindow: Bool { true }
-}
-
+/// Hosting view that allows window drag from non-control chrome (buttons still receive clicks).
 private final class WidgetHostingView: NSHostingView<DesktopWidgetView> {
     override var mouseDownCanMoveWindow: Bool { true }
 }
@@ -65,7 +55,7 @@ public final class FloatingWidgetController: NSObject, NSWindowDelegate {
 
         let widgetView = DesktopWidgetView(manager: manager)
         let hosting = WidgetHostingView(rootView: widgetView)
-        hosting.translatesAutoresizingMaskIntoConstraints = false
+        hosting.wantsLayer = true
 
         let initialSize = hosting.fittingSize
         let origin = initialOrigin(size: initialSize)
@@ -85,18 +75,7 @@ public final class FloatingWidgetController: NSObject, NSWindowDelegate {
         p.isMovableByWindowBackground = true
         p.hidesOnDeactivate = false
         p.delegate = self
-
-        let chrome = WidgetChromeView(frame: NSRect(origin: .zero, size: initialSize))
-        chrome.translatesAutoresizingMaskIntoConstraints = false
-        p.contentView = chrome
-        chrome.wantsLayer = true
-        chrome.addSubview(hosting)
-        NSLayoutConstraint.activate([
-            hosting.leadingAnchor.constraint(equalTo: chrome.leadingAnchor),
-            hosting.trailingAnchor.constraint(equalTo: chrome.trailingAnchor),
-            hosting.topAnchor.constraint(equalTo: chrome.topAnchor),
-            hosting.bottomAnchor.constraint(equalTo: chrome.bottomAnchor),
-        ])
+        p.contentView = hosting
 
         self.panel = p
         self.hostingView = hosting
