@@ -220,7 +220,7 @@ public struct ProviderConfig: Codable, Identifiable, Equatable, Sendable {
                 id: "chatgpt",
                 name: "ChatGPT / Codex",
                 kind: .chatgpt,
-                isEnabled: false,
+                isEnabled: true,
                 accentHex: "#10B981",
                 symbolName: "sparkles"
             ),

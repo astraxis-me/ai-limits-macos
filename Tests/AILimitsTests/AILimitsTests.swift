@@ -392,4 +392,28 @@ struct AILimitsTests {
         #expect(GrokOAuthService.decodeEmailFromJWT(fakeJWT) == "user@grok.test")
         #expect(GrokOAuthService.decodeEmailFromJWT("invalid") == nil)
     }
+
+    @Test("ChatGPT wham/usage maps windows by limit_window_seconds")
+    func testChatGPTWhamWindowClassification() throws {
+        let json: [String: Any] = [
+            "plan_type": "plus",
+            "email": "a@b.c",
+            "rate_limit": [
+                "primary_window": [
+                    "used_percent": 10,
+                    "limit_window_seconds": 604800,
+                    "reset_at": 1_800_000_000
+                ],
+                "secondary_window": [
+                    "used_percent": 40,
+                    "limit_window_seconds": 18000,
+                    "reset_at": 1_700_100_000
+                ]
+            ]
+        ]
+        let snap = try #require(ChatGPTUsageParser.parseWhamUsage(json: json, rawJSON: "{}", accountFallback: nil))
+        #expect(snap.fiveHour?.usedPercent == 40)
+        #expect(snap.weekly?.usedPercent == 10)
+        #expect(snap.planName == "Plus")
+    }
 }

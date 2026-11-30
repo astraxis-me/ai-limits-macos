@@ -1,5 +1,13 @@
 import Foundation
 
+public struct BrowserAuthLoginResult: Sendable, Equatable {
+    public let email: String?
+
+    public init(email: String? = nil) {
+        self.email = email
+    }
+}
+
 public enum ProviderBrowserAuth {
   public static func start(
     providerId _: String,
@@ -8,7 +16,7 @@ public enum ProviderBrowserAuth {
     session: GrokOAuthSession?,
     onOpenURL: @escaping @Sendable (URL) -> Void,
     onStatus: @escaping @Sendable (String) -> Void
-  ) async -> Result<GrokOAuthTokens?, Error> {
+  ) async -> Result<BrowserAuthLoginResult?, Error> {
     switch kind {
     case .grok:
       let loginSession = session ?? GrokOAuthSession()
@@ -20,11 +28,25 @@ public enum ProviderBrowserAuth {
       )
       switch result {
       case .success(let tokens):
-        return .success(tokens)
+        return .success(BrowserAuthLoginResult(email: tokens.email))
       case .failure(let error):
         return .failure(error)
       }
-    case .chatgpt, .geminiAntigravity:
+    case .chatgpt:
+      let loginSession = session ?? GrokOAuthSession()
+      let result = await ChatGPTOAuthService.startBrowserLogin(
+        configStore: configStore,
+        session: loginSession,
+        onOpenURL: onOpenURL,
+        onStatus: onStatus
+      )
+      switch result {
+      case .success(let tokens):
+        return .success(BrowserAuthLoginResult(email: tokens.email))
+      case .failure(let error):
+        return .failure(error)
+      }
+    case .geminiAntigravity:
       return .failure(
         NSError(
           domain: "ProviderBrowserAuth",

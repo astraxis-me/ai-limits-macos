@@ -99,7 +99,7 @@ private struct BrowserAuthView: View {
     }
 
     private var supportsBrowserOAuth: Bool {
-        providerKind == .grok
+        providerKind == .grok || providerKind == .chatgpt
     }
 
     private var subtitle: String {
@@ -202,7 +202,7 @@ private struct BrowserAuthView: View {
 
     private func applyUnsupportedProviderStatus() {
         switch providerKind {
-        case .chatgpt, .geminiAntigravity:
+        case .geminiAntigravity:
             statusText = "Скоро"
             errorMessage = "Подключение этого провайдера появится в следующем шаге"
         default:
@@ -245,8 +245,8 @@ private struct BrowserAuthView: View {
         isRunning = false
 
         switch result {
-        case .success(let tokens):
-            let emailSuffix = tokens?.email.map { " (\($0))" } ?? ""
+        case .success(let login):
+            let emailSuffix = login?.email.map { " (\($0))" } ?? ""
             statusText = "Вход выполнен\(emailSuffix)! Загружаем лимиты..."
             await manager.refreshGrokCookieStatus()
             await manager.refreshProvider(providerId)

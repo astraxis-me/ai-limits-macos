@@ -6,7 +6,7 @@ public enum ProviderFactory {
         case .grok:
             return GrokProvider(config: config, configStore: configStore)
         case .chatgpt:
-            return ChatGPTProvider(config: config)
+            return ChatGPTProvider(config: config, configStore: configStore)
         case .geminiAntigravity:
             return GeminiAntigravityProvider(config: config)
         case .customHTTP:

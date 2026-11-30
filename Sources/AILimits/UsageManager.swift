@@ -12,9 +12,14 @@ public final class UsageManager: ObservableObject {
     @Published public var lastRefreshDate: Date?
     @Published public var hasGrokWebCookies: Bool = false
     @Published public var grokOAuthEmail: String?
+    @Published public var chatgptOAuthEmail: String?
 
     public var hasGrokOAuthTokens: Bool {
         GrokOAuthService.loadTokens(from: configStore) != nil
+    }
+
+    public var hasChatGPTOAuthTokens: Bool {
+        ChatGPTOAuthService.loadTokens(from: configStore) != nil
     }
 
     public let configStore: ConfigStore
@@ -31,7 +36,7 @@ public final class UsageManager: ObservableObject {
         self.snapshots = configStore.loadCache()
 
         for provider in loadedSettings.providers {
-            if provider.kind == .chatgpt || provider.kind == .geminiAntigravity {
+            if provider.kind == .geminiAntigravity {
                 states[provider.id] = .planned
             } else if snapshots[provider.id] != nil {
                 states[provider.id] = .connected
@@ -53,6 +58,7 @@ public final class UsageManager: ObservableObject {
     public func refreshGrokCookieStatus() async {
         hasGrokWebCookies = await GrokWebFetcher.shared.hasGrokSessionCookies()
         grokOAuthEmail = GrokOAuthService.loadTokens(from: configStore)?.email
+        chatgptOAuthEmail = ChatGPTOAuthService.loadTokens(from: configStore)?.email
     }
 
     public func hasAnyGrokCredentials() async -> Bool {
@@ -196,6 +202,14 @@ public final class UsageManager: ObservableObject {
         snapshots.removeValue(forKey: "grok")
         configStore.saveCache(snapshots)
         states["grok"] = .needsAuth
+        await refreshGrokCookieStatus()
+    }
+
+    public func clearChatGPTSession() async {
+        ChatGPTOAuthService.clearTokens(in: configStore)
+        snapshots.removeValue(forKey: "chatgpt")
+        configStore.saveCache(snapshots)
+        states["chatgpt"] = .needsAuth
         await refreshGrokCookieStatus()
     }
 

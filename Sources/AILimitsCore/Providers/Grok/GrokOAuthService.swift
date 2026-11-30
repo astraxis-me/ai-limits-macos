@@ -30,7 +30,7 @@ public final class GrokOAuthSession: @unchecked Sendable {
 
     public init() {}
 
-    fileprivate func attach(server: LoopbackOAuthServer, onCancel: @escaping () -> Void) {
+    func attach(server: LoopbackOAuthServer, onCancel: @escaping () -> Void) {
         lock.lock()
         let alreadyCancelled = cancelled
         if !alreadyCancelled {

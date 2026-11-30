@@ -220,6 +220,8 @@ private struct ProviderDetailPane: View {
     @State private var grokSyncMessage: String?
     @State private var grokSyncSuccess: Bool = false
     @State private var grokAdvancedExpanded: Bool = false
+    @State private var chatgptAuthMessage: String?
+    @State private var chatgptAuthSuccess: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -255,10 +257,7 @@ private struct ProviderDetailPane: View {
             case .grok:
                 grokSection
             case .chatgpt:
-                plannedSection(
-                    title: "Шаг 2: ChatGPT / Codex",
-                    description: "Здесь подключим чтение 5-часового и недельного лимитов через ChatGPT Plus/Pro (`/backend-api/wham/usage`) и локальную авторизацию Codex CLI (`~/.codex/auth.json`)."
-                )
+                chatgptSection
             case .geminiAntigravity:
                 plannedSection(
                     title: "Шаг 3: Gemini / Antigravity",
@@ -409,6 +408,76 @@ private struct ProviderDetailPane: View {
                 .padding(.top, 6)
             }
             .font(.system(size: 12, weight: .medium))
+        }
+    }
+
+    private var chatgptSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                let hasOAuth = manager.hasChatGPTOAuthTokens
+                HStack(spacing: 6) {
+                    Image(systemName: hasOAuth ? "checkmark.circle.fill" : "circle.dashed")
+                        .foregroundStyle(hasOAuth ? .green : .secondary)
+                    if hasOAuth {
+                        let emailSuffix = manager.chatgptOAuthEmail.map { " (\($0))" } ?? ""
+                        Text("ChatGPT OAuth подключён\(emailSuffix)")
+                            .font(.system(size: 11.5))
+                    } else {
+                        Text("ChatGPT OAuth не авторизован")
+                            .font(.system(size: 11.5))
+                    }
+                }
+
+                let codexAuth = FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent(".codex/auth.json")
+                if !hasOAuth, FileManager.default.fileExists(atPath: codexAuth.path) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "doc.text")
+                            .foregroundStyle(.secondary)
+                        Text("Найден ~/.codex/auth.json — будет использован при обновлении")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.75)
+            )
+
+            HStack(spacing: 8) {
+                Button {
+                    manager.onOpenWebAuth?(provider.id)
+                } label: {
+                    Label("Войти в браузере", systemImage: "safari")
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button {
+                    Task {
+                        await manager.clearChatGPTSession()
+                        chatgptAuthSuccess = true
+                        chatgptAuthMessage = "Сессия ChatGPT сброшена."
+                    }
+                } label: {
+                    Text("Выйти")
+                }
+                .buttonStyle(.bordered)
+            }
+
+            if let chatgptAuthMessage {
+                Text(chatgptAuthMessage)
+                    .font(.system(size: 11))
+                    .foregroundStyle(chatgptAuthSuccess ? .green : .orange)
+            }
+
+            Text("Лимиты 5ч и неделя через Codex OAuth (`wham/usage`), совместимо с входом Codex CLI.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
