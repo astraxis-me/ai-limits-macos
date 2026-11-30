@@ -81,6 +81,29 @@ public final class UsageManager: ObservableObject {
         return false
     }
 
+    public func hasAnyProviderCredentials() async -> Bool {
+        if await hasAnyGrokCredentials() {
+            return true
+        }
+        if hasChatGPTOAuthTokens {
+            return true
+        }
+        if hasGeminiOAuthTokens {
+            return true
+        }
+        for provider in settings.providers where provider.isEnabled {
+            switch provider.kind {
+            case .customHTTP, .customScript:
+                if configStore.secret(for: provider.id) != nil {
+                    return true
+                }
+            default:
+                break
+            }
+        }
+        return false
+    }
+
     public func startAutoRefreshTimer() {
         refreshTimer?.invalidate()
         let interval = TimeInterval(max(30, settings.refreshIntervalSeconds))

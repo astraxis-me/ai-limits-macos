@@ -236,7 +236,25 @@ public struct ProviderCardView: View {
             }
 
             // Content by state
-            if case .planned = state {
+            if case .planned = state, usesBrowserConnect {
+                HStack(spacing: 8) {
+                    Text(needsAuthMessage)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(action: onAuthenticate) {
+                        Text("Подключить")
+                            .font(.system(size: 11, weight: .semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .fixedSize()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .tint(accent)
+                }
+                .padding(.vertical, 2)
+            } else if case .planned = state {
                 HStack(spacing: 8) {
                     Image(systemName: "clock.badge.checkmark")
                         .font(.system(size: 11))
@@ -245,18 +263,6 @@ public struct ProviderCardView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 4)
-                    if usesBrowserConnect {
-                        Button(action: onAuthenticate) {
-                            Text("Подключить")
-                                .font(.system(size: 11, weight: .semibold))
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 4)
-                                .fixedSize()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .tint(accent)
-                    }
                 }
                 .padding(.vertical, 2)
             } else if let snapshot, (snapshot.fiveHour != nil || snapshot.weekly != nil || !snapshot.extraWindows.isEmpty) {

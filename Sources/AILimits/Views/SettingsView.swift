@@ -309,20 +309,6 @@ private struct ProviderDetailPane: View {
 
     private var grokSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker("Источник данных", selection: Binding(
-                get: { provider.grokAuthMode ?? .auto },
-                set: { newMode in
-                    var updated = provider
-                    updated.grokAuthMode = newMode
-                    manager.updateProvider(updated)
-                }
-            )) {
-                ForEach(GrokAuthMode.allCases, id: \.self) { mode in
-                    Text(mode.title).tag(mode)
-                }
-            }
-
-            // Status diagnostics
             VStack(alignment: .leading, spacing: 5) {
                 let hasOAuth = manager.hasGrokOAuthTokens
                 HStack(spacing: 6) {
@@ -382,8 +368,26 @@ private struct ProviderDetailPane: View {
                     .foregroundStyle(grokSyncSuccess ? .green : .orange)
             }
 
+            Text("Основной вход — OAuth в браузере по умолчанию (`auth.x.ai`). Лимиты 5ч и неделя.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
             DisclosureGroup("Дополнительно", isExpanded: $grokAdvancedExpanded) {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Picker("Источник данных", selection: Binding(
+                        get: { provider.grokAuthMode ?? .webSession },
+                        set: { newMode in
+                            var updated = provider
+                            updated.grokAuthMode = newMode
+                            manager.updateProvider(updated)
+                        }
+                    )) {
+                        ForEach(GrokAuthMode.allCases, id: \.self) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+
                     Text("Резервный Cookie или Copy as cURL (если удобнее вставить вручную):")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.secondary)

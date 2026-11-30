@@ -108,7 +108,7 @@ public enum GrokAuthMode: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .auto: return "Авто (OAuth браузер → CLI → Cookie)"
+        case .auto: return "Авто (браузер OAuth → CLI → Cookie)"
         case .cli: return "Grok CLI (~/.grok)"
         case .webSession: return "Браузер по умолчанию (OAuth)"
         case .manualCookie: return "Cookie вручную"
@@ -214,7 +214,7 @@ public struct ProviderConfig: Codable, Identifiable, Equatable, Sendable {
                 isEnabled: true,
                 accentHex: "#38BDF8",
                 symbolName: "bolt.horizontal.circle.fill",
-                grokAuthMode: .auto
+                grokAuthMode: .webSession
             ),
             ProviderConfig(
                 id: "chatgpt",

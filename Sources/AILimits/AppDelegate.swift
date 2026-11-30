@@ -33,11 +33,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         Task {
-            let hasGrok = await manager.hasAnyGrokCredentials()
-            if hasGrok {
+            if await manager.hasAnyProviderCredentials() {
                 await manager.refreshAll()
-            } else if manager.snapshots["grok"] == nil {
-                // First launch without Grok credentials: prompt user gently with Settings
+            } else {
                 settingsWindowController.show()
             }
         }
