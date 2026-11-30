@@ -44,10 +44,22 @@ public final class ConfigStore: @unchecked Sendable {
               var decoded = try? decoder.decode(AppSettings.self, from: data) else {
             return AppSettings()
         }
-        // Ensure built-in providers remain available if missing
+        // Ensure built-in providers remain available if missing (e.g. new Claude slot).
         let existingIds = Set(decoded.providers.map(\.id))
+        var addedBuiltin = false
         for builtin in ProviderConfig.defaultProviders() where !existingIds.contains(builtin.id) {
             decoded.providers.append(builtin)
+            addedBuiltin = true
+        }
+        if addedBuiltin {
+            // Persist merge so the new slot survives and shows up in settings immediately.
+            do {
+                try ensureDirectory()
+                let data = try encoder.encode(decoded)
+                try data.write(to: configURL, options: [.atomic])
+            } catch {
+                // Best-effort; in-memory list still includes the builtin.
+            }
         }
         return decoded
     }
