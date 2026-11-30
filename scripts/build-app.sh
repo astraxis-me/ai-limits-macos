@@ -51,7 +51,12 @@ mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 cp "${BIN_PATH}" "${MACOS_DIR}/AILimits"
 chmod +x "${MACOS_DIR}/AILimits"
 
-# SPM resource bundle (logos) must sit next to the executable for Bundle.module.
+# Copy brand logos into app Resources (avoid Bundle.module crash inside .app).
+LOGO_SRC="${ROOT_DIR}/Sources/AILimits/Resources/Logos"
+if [[ -d "${LOGO_SRC}" ]]; then
+    cp -f "${LOGO_SRC}"/logo-*.png "${RESOURCES_DIR}/" 2>/dev/null || true
+fi
+# Also keep SPM bundle next to binary as a fallback.
 BIN_DIR="$(dirname "${BIN_PATH}")"
 shopt -s nullglob
 for bundle in "${BIN_DIR}"/*.bundle; do

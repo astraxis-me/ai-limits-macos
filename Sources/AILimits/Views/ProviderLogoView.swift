@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import AILimitsCore
 
-/// Brand mark for a provider (bundled PNG from official Simple Icons / site marks).
+/// Brand mark for a provider (PNG next to the app / in Resources).
 public struct ProviderLogoView: View {
     public let kind: ProviderKind
     public let symbolName: String
@@ -34,7 +34,7 @@ public struct ProviderLogoView: View {
 
     public var body: some View {
         Group {
-            if let resourceName, let nsImage = loadLogo(named: resourceName) {
+            if let resourceName, let nsImage = Self.loadLogo(named: resourceName, asTemplate: kind == .grok) {
                 Image(nsImage: nsImage)
                     .resizable()
                     .interpolation(.high)
@@ -50,16 +50,26 @@ public struct ProviderLogoView: View {
         .frame(width: size, height: size)
     }
 
-    private func loadLogo(named name: String) -> NSImage? {
-        let url = Bundle.module.url(forResource: name, withExtension: "png")
-            ?? Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "Logos")
-        guard let url, let image = NSImage(contentsOf: url) else {
-            return Bundle.module.image(forResource: name)
+    /// Avoid `Bundle.module` — it traps when the SPM executable is wrapped in a .app.
+    private static func loadLogo(named name: String, asTemplate: Bool) -> NSImage? {
+        let candidates: [URL?] = [
+            Bundle.main.url(forResource: name, withExtension: "png"),
+            Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "Logos"),
+            Bundle.main.bundleURL
+                .appendingPathComponent("Contents/MacOS/AILimits_AILimits.bundle/Contents/Resources/\(name).png"),
+            Bundle.main.bundleURL
+                .appendingPathComponent("Contents/Resources/\(name).png"),
+            // Dev / swift run fallback next to the executable
+            URL(fileURLWithPath: CommandLine.arguments[0])
+                .deletingLastPathComponent()
+                .appendingPathComponent("AILimits_AILimits.bundle/Contents/Resources/\(name).png"),
+        ]
+        for url in candidates {
+            guard let url, FileManager.default.fileExists(atPath: url.path),
+                  let image = NSImage(contentsOf: url) else { continue }
+            if asTemplate { image.isTemplate = true }
+            return image
         }
-        // Grok/X mark is black ink — template so it adapts to light/dark glass.
-        if kind == .grok {
-            image.isTemplate = true
-        }
-        return image
+        return nil
     }
 }
