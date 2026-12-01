@@ -29,14 +29,19 @@ public struct ProviderLogoView: View {
         case .chatgpt: return "logo-chatgpt"
         case .geminiAntigravity: return "logo-gemini"
         case .claude: return "logo-claude"
+        case .zcode: return "logo-zcode"
         case .customHTTP, .customScript: return nil
         }
     }
 
+    private var usesTemplateTint: Bool {
+        kind == .grok || kind == .zcode
+    }
+
     public var body: some View {
         Group {
-            if let resourceName, let nsImage = Self.loadLogo(named: resourceName, asTemplate: kind == .grok) {
-                if kind == .grok {
+            if let resourceName, let nsImage = Self.loadLogo(named: resourceName, asTemplate: usesTemplateTint) {
+                if usesTemplateTint {
                     Image(nsImage: nsImage)
                         .resizable()
                         .interpolation(.high)

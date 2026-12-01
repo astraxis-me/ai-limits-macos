@@ -74,6 +74,16 @@ public enum ProviderBrowserAuth {
       case .failure(let error):
         return .failure(error)
       }
+    case .zcode:
+      return .failure(
+        NSError(
+          domain: "ProviderBrowserAuth",
+          code: 3,
+          userInfo: [
+            NSLocalizedDescriptionKey: "Для ZCode введите API-ключ Z.ai в настройках провайдера",
+          ]
+        )
+      )
     case .customHTTP, .customScript:
       return .failure(
         NSError(

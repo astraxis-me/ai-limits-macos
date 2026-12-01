@@ -11,6 +11,8 @@ public enum ProviderFactory {
             return GeminiAntigravityProvider(config: config, configStore: configStore)
         case .claude:
             return ClaudeProvider(config: config, configStore: configStore)
+        case .zcode:
+            return ZCodeProvider(config: config, configStore: configStore)
         case .customHTTP:
             return CustomHTTPProvider(config: config, configStore: configStore)
         case .customScript:

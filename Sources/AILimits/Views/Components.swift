@@ -236,7 +236,7 @@ public struct ProviderCardView: View {
         switch config.kind {
         case .grok, .chatgpt, .geminiAntigravity, .claude:
             return true
-        case .customHTTP, .customScript:
+        case .zcode, .customHTTP, .customScript:
             return false
         }
     }
@@ -524,6 +524,8 @@ public struct ProviderCardView: View {
             return "Требуется вход в Antigravity"
         case .claude:
             return "Требуется вход в Claude"
+        case .zcode:
+            return "Добавьте API-ключ Z.ai"
         default:
             return "Требуется настройка"
         }

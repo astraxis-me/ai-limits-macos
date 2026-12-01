@@ -94,6 +94,8 @@ public final class UsageManager: ObservableObject {
             return AntigravityOAuthService.loadTokens(from: configStore) != nil
         case .claude:
             return ClaudeOAuthService.loadTokens(from: configStore) != nil
+        case .zcode:
+            return !(configStore.secret(for: provider.id)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         case .customHTTP:
             if configStore.secret(for: provider.id) != nil {
                 return true
@@ -361,6 +363,38 @@ public final class UsageManager: ObservableObject {
         configStore.saveCache(snapshots)
         states["claude"] = .needsAuth
         await refreshGrokCookieStatus()
+    }
+
+    public func applyZCodeAPIKey(_ rawKey: String, providerId: String = "zcode") async -> String? {
+        let trimmed = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return "Вставьте API-ключ Z.ai / ZCode."
+        }
+        invalidateSession(for: providerId)
+        let err = configStore.setSecret(trimmed, for: providerId)
+        recordSecretResult(err)
+        if let err {
+            return "Не удалось сохранить ключ: \(err.localizedDescription)"
+        }
+        await refreshProvider(providerId)
+        if case .connected = states[providerId] {
+            return nil
+        }
+        if case .error(let msg) = states[providerId] {
+            return msg
+        }
+        if case .needsAuth = states[providerId] {
+            return "Z.ai отклонил ключ (проверьте ключ и регион)."
+        }
+        return nil
+    }
+
+    public func clearZCodeSession(providerId: String = "zcode") async {
+        invalidateSession(for: providerId)
+        recordSecretResult(configStore.setSecret(nil, for: providerId))
+        snapshots.removeValue(forKey: providerId)
+        configStore.saveCache(snapshots)
+        states[providerId] = .needsAuth
     }
 
     public func importChatGPTFromCodexCLI() async -> String? {

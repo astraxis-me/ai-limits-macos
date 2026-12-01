@@ -719,4 +719,119 @@ struct AILimitsTests {
         let err = store.setSecret("secret-value", for: "grok")
         #expect(err != nil)
     }
+
+    @Test("Default providers include ZCode enabled")
+    func testZCodeDefaultProviderPresent() {
+        let defaults = ProviderConfig.defaultProviders()
+        let zcode = defaults.first { $0.id == "zcode" }
+        #expect(zcode != nil)
+        #expect(zcode?.kind == .zcode)
+        #expect(zcode?.isEnabled == true)
+    }
+
+    @Test("ZCode quota parser maps 5h token limit, extra MCP limit, and 401")
+    func testZCodeQuotaResponseParsing() throws {
+        let json = """
+        {
+          "code": 200,
+          "success": true,
+          "data": {
+            "level": "pro",
+            "limits": [
+              {
+                "type": "TOKENS_LIMIT",
+                "unit": 3,
+                "number": 5,
+                "usage": 800000000,
+                "currentValue": 120000000,
+                "remaining": 680000000,
+                "percentage": 15,
+                "nextResetTime": 1770648402389
+              },
+              {
+                "type": "TIME_LIMIT",
+                "unit": 5,
+                "number": 1,
+                "usage": 4000,
+                "currentValue": 1000,
+                "remaining": 3000,
+                "percentage": 25,
+                "nextResetTime": 1770652000000
+              }
+            ]
+          }
+        }
+        """
+        let result = ZCodeProvider.parseQuotaResponse(
+            Data(json.utf8),
+            providerId: "zcode",
+            region: .global
+        )
+        guard case .success(let snapshot) = result else {
+            Issue.record("Expected .success, got \(result)")
+            return
+        }
+        #expect(snapshot.planName == "Pro")
+        #expect(snapshot.fiveHour?.usedPercent == 15)
+        #expect(snapshot.fiveHour?.resetsAt != nil)
+        #expect(snapshot.extraWindows.count == 1)
+        #expect(snapshot.extraWindows.first?.usedPercent == 25)
+
+        let creditJSON = """
+        {
+          "code": 200,
+          "success": true,
+          "data": {
+            "level": "lite",
+            "limits": [
+              {
+                "type": "CREDIT_LIMIT",
+                "unit": 3,
+                "number": 5,
+                "usage": 2000,
+                "currentValue": 214,
+                "percentage": 10,
+                "nextResetTime": 1796135162764
+              },
+              {
+                "type": "CREDIT_LIMIT",
+                "unit": 6,
+                "number": 1,
+                "usage": 10000,
+                "currentValue": 3925,
+                "percentage": 39,
+                "nextResetTime": 1796293746983
+              }
+            ]
+          }
+        }
+        """
+        let creditResult = ZCodeProvider.parseQuotaResponse(
+            Data(creditJSON.utf8),
+            providerId: "zcode",
+            region: .global
+        )
+        guard case .success(let creditSnap) = creditResult else {
+            Issue.record("Expected .success for CREDIT_LIMIT, got \(creditResult)")
+            return
+        }
+        #expect(creditSnap.planName == "Lite")
+        #expect(creditSnap.fiveHour?.title == "5ч окно")
+        #expect(creditSnap.fiveHour?.usedPercent == 10)
+        #expect(creditSnap.fiveHour?.usedValue == nil)
+        #expect(creditSnap.weekly?.title == "Неделя")
+        #expect(creditSnap.weekly?.usedPercent == 39)
+        #expect(creditSnap.weekly?.usedValue == nil)
+
+        let unauthJSON = #"{"code":401,"msg":"token expired or incorrect","success":false}"#
+        let unauth = ZCodeProvider.parseQuotaResponse(
+            Data(unauthJSON.utf8),
+            providerId: "zcode",
+            region: .global
+        )
+        guard case .needsAuth = unauth else {
+            Issue.record("Expected .needsAuth, got \(unauth)")
+            return
+        }
+    }
 }

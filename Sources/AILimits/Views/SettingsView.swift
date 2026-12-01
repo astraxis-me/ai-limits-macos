@@ -546,6 +546,9 @@ private struct ProviderDetailPane: View {
     @State private var geminiAuthSuccess: Bool = false
     @State private var claudeAuthMessage: String?
     @State private var claudeAuthSuccess: Bool = false
+    @State private var zcodeKeyInput: String = ""
+    @State private var zcodeAuthMessage: String?
+    @State private var zcodeAuthSuccess: Bool = false
 
     private var accent: Color {
         Color(hex: provider.accentHex)
@@ -596,6 +599,8 @@ private struct ProviderDetailPane: View {
                 geminiSection
             case .claude:
                 claudeSection
+            case .zcode:
+                zcodeSection
             case .customHTTP:
                 customHTTPSection
             case .customScript:
@@ -619,10 +624,12 @@ private struct ProviderDetailPane: View {
         .onAppear {
             manualCookieInput = manager.configStore.secret(for: provider.id) ?? ""
             customSecretInput = manager.configStore.secret(for: provider.id) ?? ""
+            zcodeKeyInput = manager.configStore.secret(for: provider.id) ?? ""
         }
         .onChange(of: provider.id) { _, newId in
             manualCookieInput = manager.configStore.secret(for: newId) ?? ""
             customSecretInput = manager.configStore.secret(for: newId) ?? ""
+            zcodeKeyInput = manager.configStore.secret(for: newId) ?? ""
         }
     }
 
@@ -948,6 +955,126 @@ private struct ProviderDetailPane: View {
             }
 
             Text("Лимиты 5ч и неделя через Claude / Claude Code OAuth (`api/oauth/usage`). Можно войти в браузере или импортировать авторизованный Claude Code.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var zcodeSection: some View {
+        let hasKey = !(manager.configStore.secret(for: provider.id)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty ?? true)
+        let region = provider.zcodeRegion ?? .global
+
+        return VStack(alignment: .leading, spacing: 12) {
+            GlisseCard(cornerRadius: 12, accent: accent) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 7) {
+                        Image(systemName: hasKey ? "checkmark.circle.fill" : "circle.dashed")
+                            .foregroundStyle(hasKey ? GlisseTokens.Status.healthy : .secondary)
+                        Text(hasKey ? "API-ключ Z.ai / ZCode сохранён" : "API-ключ Z.ai / ZCode не указан")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    Text("Регион: \(region.title)")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            HStack(spacing: 10) {
+                Text("Платформа")
+                    .font(.system(size: 12, weight: .medium))
+                Spacer()
+                GlisseSelect(
+                    selection: Binding(
+                        get: { provider.zcodeRegion ?? .global },
+                        set: { newRegion in
+                            var updated = provider
+                            updated.zcodeRegion = newRegion
+                            manager.updateProvider(updated)
+                        }
+                    ),
+                    options: ZCodeRegion.allCases.map {
+                        GlisseOption(value: $0, title: $0.title)
+                    },
+                    accent: accent,
+                    minPopoverWidth: 210
+                )
+                .frame(width: 210)
+            }
+
+            HStack(spacing: 8) {
+                GlisseSecureInput(
+                    "API-ключ Z.ai / GLM Coding Plan",
+                    text: $zcodeKeyInput,
+                    systemImage: "key.fill",
+                    accent: accent
+                )
+
+                Button {
+                    if let clip = NSPasteboard.general.string(forType: .string)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines),
+                       !clip.isEmpty {
+                        zcodeKeyInput = clip
+                    }
+                } label: {
+                    Image(systemName: "doc.on.clipboard")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .buttonStyle(.glisse(.icon, size: 30))
+                .help("Вставить из буфера обмена")
+
+                Button("Сохранить") {
+                    Task {
+                        if let err = await manager.applyZCodeAPIKey(zcodeKeyInput, providerId: provider.id) {
+                            zcodeAuthSuccess = false
+                            zcodeAuthMessage = err
+                        } else {
+                            zcodeAuthSuccess = true
+                            zcodeAuthMessage = "Ключ сохранён, лимиты ZCode обновлены."
+                        }
+                    }
+                }
+                .buttonStyle(.glisse(.prominent(accent: accent)))
+                .disabled(zcodeKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    let urlString = region == .china
+                        ? "https://bigmodel.cn/usercenter/proj-mgmt/apikeys"
+                        : "https://z.ai/manage-apikey/apikey-list"
+                    if let url = URL(string: urlString) {
+                        NSWorkspace.shared.open(url)
+                    }
+                } label: {
+                    Label("Открыть ключи \(region == .china ? "bigmodel.cn" : "z.ai")", systemImage: "safari")
+                }
+                .buttonStyle(.glisse(.glass))
+
+                if hasKey {
+                    Button {
+                        Task {
+                            await manager.clearZCodeSession(providerId: provider.id)
+                            zcodeKeyInput = ""
+                            zcodeAuthSuccess = true
+                            zcodeAuthMessage = "Ключ ZCode удалён."
+                        }
+                    } label: {
+                        Text("Выйти")
+                    }
+                    .buttonStyle(.glisse(.glass))
+                }
+            }
+
+            if let zcodeAuthMessage {
+                feedbackRow(zcodeAuthMessage, success: zcodeAuthSuccess)
+            }
+
+            Text("Лимиты GLM Coding Plan (5ч окно и квота MCP/Search) через `/api/monitor/usage/quota/limit`.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

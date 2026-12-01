@@ -113,7 +113,7 @@ private struct BrowserAuthView: View {
         switch providerKind {
         case .grok, .chatgpt, .geminiAntigravity, .claude:
             return true
-        case .customHTTP, .customScript:
+        case .zcode, .customHTTP, .customScript:
             return false
         }
     }
@@ -132,6 +132,8 @@ private struct BrowserAuthView: View {
             return "Вход через браузер для Antigravity (квоты Gemini Models)."
         case .claude:
             return "Войдите в Claude.ai, скопируйте код со страницы Anthropic и вставьте его ниже."
+        case .zcode:
+            return "Для ZCode укажите API-ключ Z.ai / BigModel в настройках провайдера."
         default:
             return "Настройте подключение в параметрах провайдера."
         }

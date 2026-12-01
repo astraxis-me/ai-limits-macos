@@ -87,6 +87,7 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable {
     case chatgpt
     case geminiAntigravity
     case claude
+    case zcode
     case customHTTP
     case customScript
 
@@ -96,8 +97,28 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable {
         case .chatgpt: return "ChatGPT / Codex"
         case .geminiAntigravity: return "Antigravity (Gemini Models)"
         case .claude: return "Claude (Anthropic)"
+        case .zcode: return "ZCode (Z.ai / GLM)"
         case .customHTTP: return "Свой HTTP API"
         case .customScript: return "Свой скрипт / CLI"
+        }
+    }
+}
+
+public enum ZCodeRegion: String, Codable, CaseIterable, Sendable {
+    case global
+    case china
+
+    public var title: String {
+        switch self {
+        case .global: return "z.ai (Global)"
+        case .china: return "bigmodel.cn (China)"
+        }
+    }
+
+    public var quotaEndpoint: URL {
+        switch self {
+        case .global: return URL(string: "https://api.z.ai/api/monitor/usage/quota/limit")!
+        case .china: return URL(string: "https://open.bigmodel.cn/api/monitor/usage/quota/limit")!
         }
     }
 }
@@ -179,6 +200,7 @@ public struct ProviderConfig: Codable, Identifiable, Equatable, Sendable {
     public var accentHex: String
     public var symbolName: String
     public var grokAuthMode: GrokAuthMode?
+    public var zcodeRegion: ZCodeRegion?
     public var preferredBrowser: String?
     public var customHTTP: CustomHTTPConfig?
     public var customScript: CustomScriptConfig?
@@ -191,6 +213,7 @@ public struct ProviderConfig: Codable, Identifiable, Equatable, Sendable {
         accentHex: String,
         symbolName: String,
         grokAuthMode: GrokAuthMode? = nil,
+        zcodeRegion: ZCodeRegion? = nil,
         preferredBrowser: String? = nil,
         customHTTP: CustomHTTPConfig? = nil,
         customScript: CustomScriptConfig? = nil
@@ -202,6 +225,7 @@ public struct ProviderConfig: Codable, Identifiable, Equatable, Sendable {
         self.accentHex = accentHex
         self.symbolName = symbolName
         self.grokAuthMode = grokAuthMode
+        self.zcodeRegion = zcodeRegion
         self.preferredBrowser = preferredBrowser
         self.customHTTP = customHTTP
         self.customScript = customScript
@@ -242,6 +266,15 @@ public struct ProviderConfig: Codable, Identifiable, Equatable, Sendable {
                 isEnabled: true,
                 accentHex: "#D97757",
                 symbolName: "brain.head.profile"
+            ),
+            ProviderConfig(
+                id: "zcode",
+                name: "ZCode",
+                kind: .zcode,
+                isEnabled: true,
+                accentHex: "#6366F1",
+                symbolName: "z.square.fill",
+                zcodeRegion: .global
             )
         ]
     }
