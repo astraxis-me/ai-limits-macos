@@ -18,10 +18,15 @@ public final class SettingsWindowController: NSObject {
             return
         }
 
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 748, height: 556),
+            styleMask: [.titled, .closable, .miniaturizable],
+            backing: .buffered,
+            defer: false
+        )
         let hosting = NSHostingController(rootView: SettingsView(manager: manager))
-        let win = NSWindow(contentViewController: hosting)
+        win.contentViewController = hosting
         win.title = "Настройки AI Лимитов"
-        win.styleMask = [.titled, .closable, .miniaturizable]
         win.isReleasedWhenClosed = false
         win.center()
         self.window = win

@@ -192,16 +192,19 @@ public enum GrokOAuthService {
         return try? dec.decode(GrokOAuthTokens.self, from: data)
     }
 
-    public static func saveTokens(_ tokens: GrokOAuthTokens, to configStore: ConfigStore) {
+    @discardableResult
+    public static func saveTokens(_ tokens: GrokOAuthTokens, to configStore: ConfigStore) -> Error? {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(tokens),
            let str = String(data: data, encoding: .utf8) {
-            configStore.setSecret(str, for: secretKey)
+            return configStore.setSecret(str, for: secretKey)
         }
+        return nil
     }
 
-    public static func clearTokens(in configStore: ConfigStore) {
+    @discardableResult
+    public static func clearTokens(in configStore: ConfigStore) -> Error? {
         configStore.setSecret(nil, for: secretKey)
     }
 
@@ -360,6 +363,9 @@ public enum GrokOAuthService {
             fallbackEmail: tokens.email
         )
         if case .success(let updated) = res {
+            guard loadTokens(from: configStore)?.refreshToken == tokens.refreshToken else {
+                return nil
+            }
             saveTokens(updated, to: configStore)
             return updated
         }

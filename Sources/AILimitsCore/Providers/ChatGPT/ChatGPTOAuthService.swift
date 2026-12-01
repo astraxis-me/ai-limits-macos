@@ -71,35 +71,58 @@ public enum ChatGPTOAuthService {
         return try? dec.decode(ChatGPTOAuthTokens.self, from: data)
     }
 
-    public static func saveTokens(_ tokens: ChatGPTOAuthTokens, to configStore: ConfigStore) {
+    @discardableResult
+    public static func saveTokens(_ tokens: ChatGPTOAuthTokens, to configStore: ConfigStore) -> Error? {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(tokens),
            let str = String(data: data, encoding: .utf8) {
-            configStore.setSecret(str, for: secretKey)
+            return configStore.setSecret(str, for: secretKey)
         }
+        return nil
     }
 
-    public static func clearTokens(in configStore: ConfigStore) {
+    @discardableResult
+    public static func clearTokens(in configStore: ConfigStore) -> Error? {
         configStore.setSecret(nil, for: secretKey)
     }
 
-    /// Silent import from ~/.codex/auth.json when no app-stored secret exists.
+    /// Deprecated automatic import hook kept as a no-op; use `importFromCodexCLI(configStore:)` explicitly.
     public static func importCodexAuthIfNeeded(configStore: ConfigStore) {
-        guard loadTokens(from: configStore) == nil else { return }
+        _ = configStore
+    }
+
+    public static func readCodexCLICredentials() -> ChatGPTOAuthTokens? {
         let path = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".codex/auth.json")
         guard let data = try? Data(contentsOf: path),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return
+            return nil
         }
         let tokensDict = (root["tokens"] as? [String: Any]) ?? root
         guard let accessToken = tokensDict["access_token"] as? String, !accessToken.isEmpty else {
-            return
+            return nil
         }
-        let accountId = tokensDict["account_id"] as? String
-        let tokens = ChatGPTOAuthTokens(accessToken: accessToken, accountId: accountId)
-        saveTokens(tokens, to: configStore)
+        let refreshToken = (tokensDict["refresh_token"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let idToken = tokensDict["id_token"] as? String
+        let accountId = (tokensDict["account_id"] as? String) ?? decodeAccountIdFromIdToken(idToken)
+        let email = decodeEmailFromJWT(idToken)
+        return ChatGPTOAuthTokens(
+            accessToken: accessToken,
+            refreshToken: refreshToken,
+            accountId: accountId,
+            email: email
+        )
+    }
+
+    public static func hasCodexCredentialsOnDisk() -> Bool {
+        readCodexCLICredentials() != nil
+    }
+
+    @discardableResult
+    public static func importFromCodexCLI(configStore: ConfigStore) -> Bool {
+        guard let tokens = readCodexCLICredentials() else { return false }
+        return saveTokens(tokens, to: configStore) == nil
     }
 
     public static func decodeJWTPayload(_ jwt: String?) -> [String: Any]? {
@@ -290,6 +313,9 @@ public enum ChatGPTOAuthService {
             fallbackEmail: tokens.email
         )
         if case .success(let updated) = res {
+            guard loadTokens(from: configStore)?.refreshToken == tokens.refreshToken else {
+                return nil
+            }
             saveTokens(updated, to: configStore)
             return updated
         }
@@ -366,8 +392,6 @@ public enum ChatGPTOAuthService {
     }
 
     public static func fetchUsage(configStore: ConfigStore) async -> UsageFetchResult {
-        importCodexAuthIfNeeded(configStore: configStore)
-
         guard var tokens = loadTokens(from: configStore) else {
             return .needsAuth(reason: "Войдите в ChatGPT через браузер (OAuth)")
         }

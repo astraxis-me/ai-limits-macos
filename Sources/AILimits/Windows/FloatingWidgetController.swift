@@ -59,8 +59,8 @@ public final class FloatingWidgetController: NSObject, NSWindowDelegate {
         let hosting = WidgetHostingView(rootView: widgetView)
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = NSColor.clear.cgColor
-        // Match DesktopWidgetView GlassBackground radius so corners aren't black fills.
-        hosting.layer?.cornerRadius = 18
+        // Match DesktopWidgetView GlisseSurface radius so corners aren't black fills.
+        hosting.layer?.cornerRadius = GlisseTokens.Radius.desktopShell
         hosting.layer?.cornerCurve = .continuous
         hosting.layer?.masksToBounds = true
 

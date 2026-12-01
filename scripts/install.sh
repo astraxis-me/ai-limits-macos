@@ -6,8 +6,25 @@ set -euo pipefail
 REPO="astraxis-me/ai-limits-macos"
 APP_NAME="AI Limits.app"
 INSTALL_DIR="/Applications"
+TARGET="${INSTALL_DIR}/${APP_NAME}"
+STAGING="${INSTALL_DIR}/.${APP_NAME}.new"
+BACKUP="${INSTALL_DIR}/.${APP_NAME}.backup"
+MOVED_BACKUP=0
+INSTALLED_NEW=0
 TMP="$(mktemp -d /tmp/ai-limits-install.XXXXXX)"
-trap 'rm -rf "${TMP}"' EXIT
+
+cleanup() {
+    local rc=$?
+    if [[ ${rc} -ne 0 ]]; then
+        rm -rf "${STAGING}" || true
+        if [[ ${MOVED_BACKUP} -eq 1 && ${INSTALLED_NEW} -eq 0 && -d "${BACKUP}" ]]; then
+            rm -rf "${TARGET}" || true
+            mv "${BACKUP}" "${TARGET}" || true
+        fi
+    fi
+    rm -rf "${TMP}" || true
+}
+trap cleanup EXIT
 
 echo "▶ AI Limits — загрузка последнего релиза с GitHub…"
 
@@ -42,14 +59,37 @@ if [[ -z "${APP_SRC}" ]]; then
     exit 1
 fi
 
-echo "▶ Установка в ${INSTALL_DIR}/${APP_NAME}…"
+INFO_PLIST="${APP_SRC}/Contents/Info.plist"
+if [[ ! -f "${INFO_PLIST}" ]]; then
+    echo "Ошибка: в бандле отсутствует Info.plist"
+    exit 1
+fi
+BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${INFO_PLIST}" 2>/dev/null || true)"
+if [[ "${BUNDLE_ID}" != "com.batyaos.ailimits" ]]; then
+    echo "Ошибка: неверный CFBundleIdentifier (${BUNDLE_ID:-none})"
+    exit 1
+fi
+
+echo "▶ Проверка и подпись бандла…"
+rm -rf "${STAGING}" "${BACKUP}"
+ditto --norsrc "${APP_SRC}" "${STAGING}"
+xattr -cr "${STAGING}"
+codesign --force --deep --sign - "${STAGING}"
+codesign --verify --deep --strict "${STAGING}"
+
+echo "▶ Установка в ${TARGET}…"
 pkill -x AILimits 2>/dev/null || true
 sleep 0.4
-rm -rf "${INSTALL_DIR}/${APP_NAME}"
-ditto --norsrc "${APP_SRC}" "${INSTALL_DIR}/${APP_NAME}"
-xattr -cr "${INSTALL_DIR}/${APP_NAME}" || true
-codesign --force --deep --sign - "${INSTALL_DIR}/${APP_NAME}" 2>/dev/null || true
 
-echo "✅ Установлено: ${INSTALL_DIR}/${APP_NAME} (${TAG})"
-open "${INSTALL_DIR}/${APP_NAME}"
+if [[ -d "${TARGET}" ]]; then
+    mv "${TARGET}" "${BACKUP}"
+    MOVED_BACKUP=1
+fi
+
+mv "${STAGING}" "${TARGET}"
+INSTALLED_NEW=1
+rm -rf "${BACKUP}"
+
+echo "✅ Установлено: ${TARGET} (${TAG})"
+open "${TARGET}"
 echo "Готово. Приложение в строке меню macOS."

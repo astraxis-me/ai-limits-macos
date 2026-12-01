@@ -10,6 +10,7 @@ public final class UsageManager: ObservableObject {
     @Published public var states: [String: ProviderConnectionState] = [:]
     @Published public var isRefreshing: Bool = false
     @Published public var lastRefreshDate: Date?
+    @Published public var lastSecretError: String?
     @Published public var hasGrokWebCookies: Bool = false
     @Published public var grokOAuthEmail: String?
     @Published public var chatgptOAuthEmail: String?
@@ -32,8 +33,18 @@ public final class UsageManager: ObservableObject {
         ClaudeOAuthService.loadTokens(from: configStore) != nil
     }
 
+    public var hasCodexCLIAuthOnDisk: Bool {
+        ChatGPTOAuthService.hasCodexCredentialsOnDisk()
+    }
+
+    public var hasClaudeCodeAuthOnDisk: Bool {
+        ClaudeOAuthService.hasClaudeCodeCredentialsOnDisk()
+    }
+
     public let configStore: ConfigStore
     private var refreshTimer: Timer?
+    private var inFlightProviders: Set<String> = []
+    private var sessionGenerations: [String: Int] = [:]
 
     public var onOpenWebAuth: ((String) -> Void)?
     public var onOpenSettings: (() -> Void)?
@@ -46,17 +57,53 @@ public final class UsageManager: ObservableObject {
         self.snapshots = configStore.loadCache()
 
         for provider in loadedSettings.providers {
-            if snapshots[provider.id] != nil {
-                states[provider.id] = .connected
-            } else {
-                states[provider.id] = .needsAuth
-            }
+            states[provider.id] = Self.hasStoredCredentials(for: provider, configStore: configStore)
+                ? .connected
+                : .needsAuth
         }
 
         Task {
             await refreshGrokCookieStatus()
+            if hasGrokWebCookies,
+               let grokProvider = settings.providers.first(where: { $0.id == "grok" }),
+               grokProvider.grokAuthMode != .manualCookie,
+               grokProvider.grokAuthMode != .cli,
+               states[grokProvider.id] == .needsAuth {
+                states[grokProvider.id] = .connected
+            }
         }
         startAutoRefreshTimer()
+    }
+
+    private static func hasStoredCredentials(for provider: ProviderConfig, configStore: ConfigStore) -> Bool {
+        switch provider.kind {
+        case .grok:
+            if GrokOAuthService.loadTokens(from: configStore) != nil {
+                return true
+            }
+            if configStore.secret(for: provider.id) != nil {
+                return true
+            }
+            if GrokCLISource.loadIdentity() != nil && GrokCLISource.findGrokExecutable() != nil {
+                return true
+            }
+            return false
+        case .chatgpt:
+            return ChatGPTOAuthService.loadTokens(from: configStore) != nil
+        case .geminiAntigravity:
+            return AntigravityOAuthService.loadTokens(from: configStore) != nil
+        case .claude:
+            return ClaudeOAuthService.loadTokens(from: configStore) != nil
+        case .customHTTP:
+            if configStore.secret(for: provider.id) != nil {
+                return true
+            }
+            let hasURL = !(provider.customHTTP?.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            let needsSecretHeader = !(provider.customHTTP?.secretHeaderName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            return hasURL && !needsSecretHeader
+        case .customScript:
+            return !(provider.customScript?.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        }
     }
 
     public var enabledProviders: [ProviderConfig] {
@@ -97,13 +144,13 @@ public final class UsageManager: ObservableObject {
         if hasGeminiOAuthTokens {
             return true
         }
-        if hasClaudeOAuthTokens || ClaudeOAuthService.hasClaudeCodeCredentialsOnDisk() {
+        if hasClaudeOAuthTokens {
             return true
         }
         for provider in settings.providers where provider.isEnabled {
             switch provider.kind {
             case .customHTTP, .customScript:
-                if configStore.secret(for: provider.id) != nil {
+                if Self.hasStoredCredentials(for: provider, configStore: configStore) {
                     return true
                 }
             default:
@@ -129,6 +176,15 @@ public final class UsageManager: ObservableObject {
         onWidgetSettingsChanged?()
     }
 
+    private func recordSecretResult(_ error: Error?) {
+        lastSecretError = error?.localizedDescription
+    }
+
+    private func invalidateSession(for providerId: String) {
+        sessionGenerations[providerId, default: 0] += 1
+        inFlightProviders.remove(providerId)
+    }
+
     public func refreshAll() async {
         guard !isRefreshing else { return }
         isRefreshing = true
@@ -136,31 +192,54 @@ public final class UsageManager: ObservableObject {
 
         await refreshGrokCookieStatus()
 
+        var anySucceeded = false
         for provider in settings.providers where provider.isEnabled {
-            await refreshProvider(provider.id)
+            if await performRefreshProvider(provider.id) {
+                anySucceeded = true
+            }
         }
-        lastRefreshDate = Date()
+        if anySucceeded {
+            lastRefreshDate = Date()
+        }
     }
 
     public func refreshProvider(_ providerId: String) async {
-        guard let config = settings.providers.first(where: { $0.id == providerId }) else { return }
+        _ = await performRefreshProvider(providerId)
+    }
+
+    @discardableResult
+    private func performRefreshProvider(_ providerId: String) async -> Bool {
+        guard !inFlightProviders.contains(providerId) else { return false }
+        guard let config = settings.providers.first(where: { $0.id == providerId }) else { return false }
+
+        inFlightProviders.insert(providerId)
+        let gen = sessionGenerations[providerId, default: 0]
+        defer {
+            if sessionGenerations[providerId, default: 0] == gen {
+                inFlightProviders.remove(providerId)
+            }
+        }
+
         states[providerId] = .loading
 
         let adapter = ProviderFactory.makeProvider(for: config, configStore: configStore)
         let result = await adapter.fetchUsage()
 
+        guard sessionGenerations[providerId, default: 0] == gen,
+              settings.providers.contains(where: { $0.id == providerId }) else {
+            return false
+        }
+
+        var succeeded = false
         switch result {
         case .success(let snapshot):
             snapshots[providerId] = snapshot
             states[providerId] = .connected
             configStore.saveCache(snapshots)
+            succeeded = true
         case .needsAuth(let reason):
-            // Keep last good Grok/etc. snapshot visible; only show connect CTA when empty.
-            if snapshots[providerId] == nil {
-                states[providerId] = .needsAuth
-            } else {
-                states[providerId] = .connected
-            }
+            // Keep cached snapshot visible so UI can display stale bars + reconnect CTA.
+            states[providerId] = .needsAuth
             _ = reason
         case .failure(let message, let rawDebug):
             if let existing = snapshots[providerId] {
@@ -192,6 +271,7 @@ public final class UsageManager: ObservableObject {
         }
 
         await refreshGrokCookieStatus()
+        return succeeded
     }
 
     public func updateProvider(_ updated: ProviderConfig) {
@@ -206,7 +286,7 @@ public final class UsageManager: ObservableObject {
     public func addProvider(_ newProvider: ProviderConfig, secret: String?) {
         settings.providers.append(newProvider)
         if let secret, !secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            configStore.setSecret(secret, for: newProvider.id)
+            recordSecretResult(configStore.setSecret(secret, for: newProvider.id))
         }
         states[newProvider.id] = .needsAuth
         saveSettings()
@@ -218,10 +298,11 @@ public final class UsageManager: ObservableObject {
     }
 
     public func deleteProvider(_ providerId: String) {
+        invalidateSession(for: providerId)
         settings.providers.removeAll { $0.id == providerId }
         snapshots.removeValue(forKey: providerId)
         states.removeValue(forKey: providerId)
-        configStore.setSecret(nil, for: providerId)
+        recordSecretResult(configStore.setSecret(nil, for: providerId))
         configStore.saveCache(snapshots)
         saveSettings()
     }
@@ -243,9 +324,12 @@ public final class UsageManager: ObservableObject {
     }
 
     public func clearGrokSession() async {
-        GrokOAuthService.clearTokens(in: configStore)
+        invalidateSession(for: "grok")
+        recordSecretResult(GrokOAuthService.clearTokens(in: configStore))
         await GrokWebFetcher.shared.clearGrokSessionCookies()
-        configStore.setSecret(nil, for: "grok")
+        if let err = configStore.setSecret(nil, for: "grok") {
+            recordSecretResult(err)
+        }
         snapshots.removeValue(forKey: "grok")
         configStore.saveCache(snapshots)
         states["grok"] = .needsAuth
@@ -253,7 +337,8 @@ public final class UsageManager: ObservableObject {
     }
 
     public func clearChatGPTSession() async {
-        ChatGPTOAuthService.clearTokens(in: configStore)
+        invalidateSession(for: "chatgpt")
+        recordSecretResult(ChatGPTOAuthService.clearTokens(in: configStore))
         snapshots.removeValue(forKey: "chatgpt")
         configStore.saveCache(snapshots)
         states["chatgpt"] = .needsAuth
@@ -261,7 +346,8 @@ public final class UsageManager: ObservableObject {
     }
 
     public func clearGeminiSession() async {
-        AntigravityOAuthService.clearTokens(in: configStore)
+        invalidateSession(for: "gemini-antigravity")
+        recordSecretResult(AntigravityOAuthService.clearTokens(in: configStore))
         snapshots.removeValue(forKey: "gemini-antigravity")
         configStore.saveCache(snapshots)
         states["gemini-antigravity"] = .needsAuth
@@ -269,11 +355,54 @@ public final class UsageManager: ObservableObject {
     }
 
     public func clearClaudeSession() async {
-        ClaudeOAuthService.clearTokens(in: configStore)
+        invalidateSession(for: "claude")
+        recordSecretResult(ClaudeOAuthService.clearTokens(in: configStore))
         snapshots.removeValue(forKey: "claude")
         configStore.saveCache(snapshots)
         states["claude"] = .needsAuth
         await refreshGrokCookieStatus()
+    }
+
+    public func importChatGPTFromCodexCLI() async -> String? {
+        guard let tokens = ChatGPTOAuthService.readCodexCLICredentials() else {
+            return "Учётные данные Codex CLI (~/.codex/auth.json) не найдены."
+        }
+        invalidateSession(for: "chatgpt")
+        let saveErr = ChatGPTOAuthService.saveTokens(tokens, to: configStore)
+        recordSecretResult(saveErr)
+        if let saveErr {
+            return "Не удалось сохранить токен: \(saveErr.localizedDescription)"
+        }
+        await refreshGrokCookieStatus()
+        await refreshProvider("chatgpt")
+        if case .connected = states["chatgpt"] {
+            return nil
+        }
+        if case .error(let msg) = states["chatgpt"] {
+            return msg
+        }
+        return "Токен Codex CLI импортирован, но ChatGPT требует повторного входа."
+    }
+
+    public func importClaudeFromClaudeCode() async -> String? {
+        guard let tokens = ClaudeOAuthService.readClaudeCodeCredentials() else {
+            return "Учётные данные Claude Code не найдены (Keychain или ~/.claude/.credentials.json)."
+        }
+        invalidateSession(for: "claude")
+        let saveErr = ClaudeOAuthService.saveTokens(tokens, to: configStore)
+        recordSecretResult(saveErr)
+        if let saveErr {
+            return "Не удалось сохранить токен: \(saveErr.localizedDescription)"
+        }
+        await refreshGrokCookieStatus()
+        await refreshProvider("claude")
+        if case .connected = states["claude"] {
+            return nil
+        }
+        if case .error(let msg) = states["claude"] {
+            return msg
+        }
+        return "Токен Claude Code импортирован, но Claude требует повторного входа."
     }
 
     public enum BrowserSyncFeedback {
@@ -290,8 +419,9 @@ public final class UsageManager: ObservableObject {
 
         switch result {
         case .success(let cookies, let cookieHeader, let browserName):
+            invalidateSession(for: "grok")
             await GrokWebFetcher.shared.importCookies(cookies)
-            configStore.setSecret(cookieHeader, for: "grok")
+            recordSecretResult(configStore.setSecret(cookieHeader, for: "grok"))
             await refreshGrokCookieStatus()
             await refreshProvider("grok")
             if case .connected = states["grok"] {
@@ -317,7 +447,12 @@ public final class UsageManager: ObservableObject {
         guard let extracted = CookieHeaderParser.extractCookieHeader(from: rawInput) else {
             return "Не удалось распознать Cookie или команду cURL."
         }
-        configStore.setSecret(extracted, for: "grok")
+        invalidateSession(for: "grok")
+        let err = configStore.setSecret(extracted, for: "grok")
+        recordSecretResult(err)
+        if let err {
+            return "Не удалось сохранить Cookie: \(err.localizedDescription)"
+        }
         await refreshProvider("grok")
         if case .connected = states["grok"] {
             return nil

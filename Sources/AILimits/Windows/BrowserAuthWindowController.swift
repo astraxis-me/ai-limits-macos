@@ -41,9 +41,14 @@ public final class BrowserAuthWindowController: NSObject, NSWindowDelegate {
         }
 
         let hosting = NSHostingController(rootView: view)
-        let win = NSWindow(contentViewController: hosting)
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 484, height: 260),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        win.contentViewController = hosting
         win.title = "Авторизация \(providerName)"
-        win.styleMask = [.titled, .closable]
         win.isReleasedWhenClosed = false
         win.delegate = self
         win.center()
@@ -96,6 +101,10 @@ private struct BrowserAuthView: View {
         providerConfig?.name ?? providerId
     }
 
+    private var accent: Color {
+        Color(hex: providerConfig?.accentHex ?? "#38BDF8")
+    }
+
     private var defaultBrowserName: String {
         BrowserCookieReader.defaultBrowserDisplayName()
     }
@@ -130,13 +139,30 @@ private struct BrowserAuthView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Image(systemName: "safari.fill")
-                    .font(.system(size: 22))
-                    .foregroundStyle(Color(hex: providerConfig?.accentHex ?? "#38BDF8"))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Авторизация \(providerName) в \(defaultBrowserName)")
-                        .font(.system(size: 15, weight: .bold))
+            HStack(spacing: 11) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(accent.opacity(0.16))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(accent.opacity(0.32), lineWidth: 0.75)
+                        )
+                    if let config = providerConfig {
+                        ProviderLogoView(config: config, size: 22)
+                    } else {
+                        Image(systemName: "safari.fill")
+                            .font(.system(size: 20))
+                            .foregroundStyle(accent)
+                    }
+                }
+                .frame(width: 38, height: 38)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text("Авторизация \(providerName)")
+                            .font(.system(size: 15, weight: .bold))
+                        GlisseBadge(defaultBrowserName, systemImage: "safari", tone: .tinted(accent))
+                    }
                     Text(subtitle)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
@@ -144,79 +170,90 @@ private struct BrowserAuthView: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    if isRunning {
-                        ProgressView().controlSize(.small)
-                    } else if errorMessage != nil {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                    } else {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    }
-                    Text(statusText)
-                        .font(.system(size: 12, weight: .medium))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if usesManualAuthCode, isRunning, awaitingManualCode {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Код со страницы Anthropic (`code` или `code#state`):")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                        TextField("Вставьте код сюда", text: $pastedAuthCode)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12, design: .monospaced))
-                        Button("Подтвердить код") {
-                            let code = pastedAuthCode
-                            sessionBox.current?.submitAuthorizationCode(code)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(pastedAuthCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                }
-
-                HStack(spacing: 8) {
-                    if supportsBrowserOAuth {
+            GlisseCard(cornerRadius: GlisseTokens.Radius.card, accent: accent) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
                         if isRunning {
-                            if let lastAuthURL {
-                                Button("Открыть страницу входа снова") {
-                                    NSWorkspace.shared.open(lastAuthURL)
-                                }
-                                .buttonStyle(.borderedProminent)
-                            }
-
-                            Button("Отмена") {
-                                sessionBox.cancelCurrent()
-                                isRunning = false
-                                awaitingManualCode = false
-                                errorMessage = "Авторизация отменена."
-                                statusText = "Ожидание действия"
-                            }
-                            .buttonStyle(.bordered)
+                            GlisseSpinner(size: 15, tint: accent)
+                        } else if errorMessage != nil {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(GlisseTokens.Status.warning)
                         } else {
-                            Button("Повторить вход") {
-                                Task { await beginBrowserOAuth() }
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(GlisseTokens.Status.healthy)
+                        }
+                        Text(statusText)
+                            .font(.system(size: 12, weight: .medium))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if isRunning {
+                        GlisseLinearProgress(value: nil, height: 5, accent: accent)
+                    }
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(GlisseTokens.Status.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if usesManualAuthCode, isRunning, awaitingManualCode {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Код со страницы Anthropic (`code` или `code#state`):")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                            GlisseInput(
+                                "Вставьте код сюда",
+                                text: $pastedAuthCode,
+                                systemImage: "key.fill",
+                                monospaced: true,
+                                accent: accent
+                            )
+                            Button("Подтвердить код") {
+                                let code = pastedAuthCode
+                                sessionBox.current?.submitAuthorizationCode(code)
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.glisse(.prominent(accent: accent)))
+                            .disabled(pastedAuthCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+
+                    HStack(spacing: 8) {
+                        if supportsBrowserOAuth {
+                            if isRunning {
+                                if let lastAuthURL {
+                                    Button("Открыть страницу входа снова") {
+                                        NSWorkspace.shared.open(lastAuthURL)
+                                    }
+                                    .buttonStyle(.glisse(.prominent(accent: accent)))
+                                }
+
+                                Button("Отмена") {
+                                    sessionBox.cancelCurrent()
+                                    isRunning = false
+                                    awaitingManualCode = false
+                                    errorMessage = "Авторизация отменена."
+                                    statusText = "Ожидание действия"
+                                }
+                                .buttonStyle(.glisse(.glass))
+                            } else {
+                                Button("Повторить вход") {
+                                    Task { await beginBrowserOAuth() }
+                                }
+                                .buttonStyle(.glisse(.prominent(accent: accent)))
+                            }
                         }
                     }
                 }
+                .padding(13)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
         }
         .padding(20)
-        .frame(width: 480)
+        .frame(width: 484)
+        .background(GlisseWindowSurface())
+        .focusEffectDisabled()
         .onAppear {
             sessionBox.triggerStart = {
                 if supportsBrowserOAuth, !isRunning {

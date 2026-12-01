@@ -66,13 +66,6 @@ if [[ -d "${LOGO_SRC}" ]]; then
     cp -f "${LOGO_SRC}"/logo-*.png "${RESOURCES_DIR}/" 2>/dev/null || true
     echo "▶ Логотипы: $(ls "${RESOURCES_DIR}"/logo-*.png 2>/dev/null | wc -l | tr -d ' ') файлов"
 fi
-# Also keep SPM bundle next to binary as a fallback.
-BIN_DIR="$(dirname "${BIN_PATH}")"
-shopt -s nullglob
-for bundle in "${BIN_DIR}"/*.bundle; do
-    cp -R "${bundle}" "${MACOS_DIR}/"
-done
-shopt -u nullglob
 
 echo "▶ Генерация иконки AppIcon.icns..."
 swift "${SCRIPT_DIR}/generate-icon.swift" "${RESOURCES_DIR}/AppIcon.icns"
@@ -130,6 +123,7 @@ if [[ "${TARGET_MODE}" == "dist" ]]; then
     ditto --norsrc "${STAGE_APP}" "${APP_DIR}"
     # Zip keeps .app bundle intact for GitHub Releases + in-app updater.
     ditto -c -k --sequesterRsrc --keepParent "${APP_DIR}" "${ZIP_PATH}"
+    unzip -t "${ZIP_PATH}" >/dev/null
     echo "✅ Готово: ${APP_DIR}"
     echo "✅ Архив:  ${ZIP_PATH}"
 else

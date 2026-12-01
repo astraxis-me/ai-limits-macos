@@ -87,16 +87,19 @@ public enum AntigravityOAuthService {
         return try? dec.decode(AntigravityOAuthTokens.self, from: data)
     }
 
-    public static func saveTokens(_ tokens: AntigravityOAuthTokens, to configStore: ConfigStore) {
+    @discardableResult
+    public static func saveTokens(_ tokens: AntigravityOAuthTokens, to configStore: ConfigStore) -> Error? {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(tokens),
            let str = String(data: data, encoding: .utf8) {
-            configStore.setSecret(str, for: secretKey)
+            return configStore.setSecret(str, for: secretKey)
         }
+        return nil
     }
 
-    public static func clearTokens(in configStore: ConfigStore) {
+    @discardableResult
+    public static func clearTokens(in configStore: ConfigStore) -> Error? {
         configStore.setSecret(nil, for: secretKey)
     }
 
@@ -237,6 +240,9 @@ public enum AntigravityOAuthService {
             fallbackProjectId: tokens.projectId
         )
         if case .success(let updated) = res {
+            guard loadTokens(from: configStore)?.refreshToken == tokens.refreshToken else {
+                return nil
+            }
             saveTokens(updated, to: configStore)
             return updated
         }
@@ -317,7 +323,9 @@ public enum AntigravityOAuthService {
                 email: tokens.email,
                 projectId: resolvedProject
             )
-            saveTokens(tokens, to: configStore)
+            if loadTokens(from: configStore)?.accessToken == tokens.accessToken {
+                saveTokens(tokens, to: configStore)
+            }
         }
 
         var quotaResult = await fetchQuotaSummary(accessToken: accessToken, projectId: projectId)

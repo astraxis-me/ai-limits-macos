@@ -79,7 +79,7 @@ public enum GlassShellStyle {
     case menuTray
 }
 
-/// Frosted shell: blur substrate + translucent glass tint on top.
+/// Frosted shell: delegates to `GlisseSurface` optical multi-layer glass.
 public struct GlassBackground: View {
     public var cornerRadius: CGFloat = 20
     public var style: GlassShellStyle = .desktop
@@ -90,72 +90,24 @@ public struct GlassBackground: View {
     }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let material: NSVisualEffectView.Material = .hudWindow
-        ZStack {
-            // Substrate (system blur). Must mask in AppKit — SwiftUI clipShape won't cut it.
-            VisualEffectView(
-                material: material,
-                blendingMode: .behindWindow,
-                state: .active,
-                cornerRadius: cornerRadius
-            )
-            // Glass tint sitting on the substrate
-            shape.fill(Color.primary.opacity(style == .menuTray ? 0.07 : 0.05))
-            shape.fill(
-                LinearGradient(
-                    colors: [
-                        Color.white.opacity(style == .menuTray ? 0.14 : 0.10),
-                        Color.white.opacity(0.02)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-        }
-        .clipShape(shape)
-        .overlay(
-            shape.strokeBorder(
-                LinearGradient(
-                    colors: [
-                        Color.white.opacity(0.42),
-                        Color.white.opacity(0.10),
-                        Color.primary.opacity(0.18)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: 0.9
-            )
-        )
-        // Soft depth only — hard black corner fill comes from an unmasked blur layer.
-        .shadow(color: .black.opacity(0.18), radius: style == .menuTray ? 14 : 10, x: 0, y: 6)
+        GlisseSurface(cornerRadius: cornerRadius, style: style)
     }
 }
 
-/// Elevated glass tile on the shell substrate.
+/// Elevated glass tile on the shell substrate: delegates to `GlisseCardSurface`.
 public struct GlassCardBackground: View {
     public var cornerRadius: CGFloat = 12
     public var accent: Color = .clear
+    public var isStale: Bool = false
 
-    public init(cornerRadius: CGFloat = 12, accent: Color = .clear) {
+    public init(cornerRadius: CGFloat = 12, accent: Color = .clear, isStale: Bool = false) {
         self.cornerRadius = cornerRadius
         self.accent = accent
+        self.isStale = isStale
     }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        ZStack {
-            shape.fill(.thinMaterial)
-            shape.fill(Color.white.opacity(0.10))
-            if accent != .clear {
-                shape.fill(accent.opacity(0.08))
-            }
-        }
-        .overlay(
-            shape.strokeBorder(Color.white.opacity(0.28), lineWidth: 0.7)
-        )
-        .shadow(color: .black.opacity(0.12), radius: 6, x: 0, y: 2)
+        GlisseCardSurface(cornerRadius: cornerRadius, accent: accent, isStale: isStale)
     }
 }
 
@@ -186,76 +138,67 @@ public struct LimitProgressBar: View {
     public let showRemaining: Bool
     public let compact: Bool
     public let accentColor: Color
+    public var isStale: Bool = false
 
-    public init(window: LimitWindow, showRemaining: Bool, compact: Bool, accentColor: Color) {
+    public init(
+        window: LimitWindow,
+        showRemaining: Bool,
+        compact: Bool,
+        accentColor: Color,
+        isStale: Bool = false
+    ) {
         self.window = window
         self.showRemaining = showRemaining
         self.compact = compact
         self.accentColor = accentColor
-    }
-
-    private var displayedPercent: Double {
-        showRemaining ? window.remainingPercent : window.usedPercent
-    }
-
-    private var statusColor: Color {
-        let remaining = window.remainingPercent
-        if remaining > 50 {
-            return Color(hex: "#10B981")
-        } else if remaining >= 20 {
-            return Color(hex: "#F59E0B")
-        } else {
-            return Color(hex: "#EF4444")
-        }
+        self.isStale = isStale
     }
 
     public var body: some View {
+        GlisseProgressBar(
+            window: window,
+            showRemaining: showRemaining,
+            compact: compact,
+            accentColor: accentColor,
+            isStale: isStale
+        )
+    }
+}
+
+public struct PlaceholderLimitRow: View {
+    @Environment(\.colorScheme) private var colorScheme
+    public var compact: Bool
+
+    public init(compact: Bool = false) {
+        self.compact = compact
+    }
+
+    public var body: some View {
+        let palette = GlisseTokens.Palette(colorScheme)
         VStack(alignment: .leading, spacing: compact ? 4 : 5) {
-            HStack(spacing: 6) {
-                Text(window.title)
-                    .font(.system(size: compact ? 11 : 12, weight: .semibold))
-                    .foregroundStyle(.primary.opacity(0.85))
-                    .lineLimit(1)
-
-                if let used = window.usedValue, let limit = window.limitValue {
-                    let displayVal = showRemaining ? max(0, limit - used) : used
-                    let unitText = window.unit.map { " \($0)" } ?? ""
-                    Text("\(Formatting.formatCount(displayVal))/\(Formatting.formatCount(limit))\(unitText)")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer(minLength: 4)
-
-                if let resetsAt = window.resetsAt {
-                    Text("↻ \(Formatting.countdownString(to: resetsAt))")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-
-                Text(Formatting.formatPercent(displayedPercent))
-                    .font(.system(size: compact ? 13 : 14, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(statusColor)
+            HStack {
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(Color.primary.opacity(0.10))
+                    .frame(width: 58, height: compact ? 9 : 10)
+                Spacer()
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(Color.primary.opacity(0.10))
+                    .frame(width: 34, height: compact ? 10 : 12)
             }
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
+            Capsule(style: .continuous)
+                .fill(palette.recessedWellFill)
+                .overlay(
                     Capsule(style: .continuous)
-                        .fill(Color.primary.opacity(0.12))
-
-                    let fraction = max(0.0, min(1.0, displayedPercent / 100.0))
-                    Capsule(style: .continuous)
-                        .fill(statusColor)
-                        .frame(width: max(fraction > 0 ? 5 : 0, geo.size.width * fraction))
-                }
-            }
-            .frame(height: compact ? 6 : 7)
+                        .strokeBorder(palette.recessedWellBorder, lineWidth: 0.6)
+                )
+                .frame(height: compact ? 6.5 : 7.5)
         }
     }
 }
 
 public struct ProviderCardView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     public let config: ProviderConfig
     public let snapshot: UsageSnapshot?
     public let state: ProviderConnectionState
@@ -264,6 +207,26 @@ public struct ProviderCardView: View {
     public let onAuthenticate: () -> Void
     public let onRefresh: () -> Void
     public let onOpenSettings: () -> Void
+
+    public init(
+        config: ProviderConfig,
+        snapshot: UsageSnapshot?,
+        state: ProviderConnectionState,
+        showRemaining: Bool,
+        compact: Bool,
+        onAuthenticate: @escaping () -> Void,
+        onRefresh: @escaping () -> Void,
+        onOpenSettings: @escaping () -> Void
+    ) {
+        self.config = config
+        self.snapshot = snapshot
+        self.state = state
+        self.showRemaining = showRemaining
+        self.compact = compact
+        self.onAuthenticate = onAuthenticate
+        self.onRefresh = onRefresh
+        self.onOpenSettings = onOpenSettings
+    }
 
     private var accent: Color {
         Color(hex: config.accentHex)
@@ -276,6 +239,13 @@ public struct ProviderCardView: View {
         case .customHTTP, .customScript:
             return false
         }
+    }
+
+    private var isStaleSession: Bool {
+        if case .needsAuth = state, !visibleWindows.isEmpty {
+            return true
+        }
+        return false
     }
 
     private var visibleWindows: [LimitWindow] {
@@ -293,159 +263,255 @@ public struct ProviderCardView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 4 : 7) {
-            // Header
-            HStack(spacing: 7) {
+        GlisseCard(
+            cornerRadius: compact ? GlisseTokens.Radius.cardCompact : GlisseTokens.Radius.card,
+            accent: accent,
+            isStale: isStaleSession
+        ) {
+            VStack(alignment: .leading, spacing: compact ? 5 : 8) {
+                headerRow
+                contentBody
+                footerMetadata
+            }
+            .padding(compact ? 9 : 11.5)
+        }
+    }
+
+    private var headerRow: some View {
+        HStack(spacing: 8) {
+            ZStack {
+                RoundedRectangle(cornerRadius: compact ? 6.5 : 8, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                accent.opacity(colorScheme == .dark ? 0.22 : 0.18),
+                                accent.opacity(colorScheme == .dark ? 0.08 : 0.07)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: compact ? 6.5 : 8, style: .continuous)
+                            .strokeBorder(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white.opacity(colorScheme == .dark ? 0.34 : 0.75),
+                                        accent.opacity(0.32)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                lineWidth: 0.7
+                            )
+                    )
                 ProviderLogoView(
                     config: config,
-                    size: compact ? 14 : 16
+                    size: compact ? 12 : 14
                 )
+            }
+            .frame(width: compact ? 20 : 24, height: compact ? 20 : 24)
 
-                Text(config.name)
-                    .font(.system(size: compact ? 12 : 13.5, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
+            Text(config.name)
+                .font(GlisseTokens.Typography.cardTitle(compact: compact))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
 
-                if let plan = snapshot?.planName,
-                   !plan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   plan.caseInsensitiveCompare(config.name) != .orderedSame {
-                    Text(plan)
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(accent.opacity(0.16))
-                        )
-                        .foregroundStyle(accent)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 4)
-
-                stateBadge
+            if let plan = snapshot?.planName,
+               !plan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               plan.caseInsensitiveCompare(config.name) != .orderedSame {
+                GlisseBadge(plan, tone: .tinted(accent))
             }
 
-            // Content by state
-            if case .planned = state, usesBrowserConnect {
-                HStack(spacing: 8) {
-                    Text(needsAuthMessage)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button(action: onAuthenticate) {
-                        Text("Подключить")
-                            .font(.system(size: 11, weight: .semibold))
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .fixedSize()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .tint(accent)
-                }
-                .padding(.vertical, 2)
-            } else if case .planned = state {
-                HStack(spacing: 8) {
-                    Image(systemName: "clock.badge.checkmark")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    Text("Скоро")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
-                }
-                .padding(.vertical, 2)
-            } else if !visibleWindows.isEmpty {
-                VStack(spacing: compact ? 6 : 7) {
-                    ForEach(visibleWindows) { window in
-                        LimitProgressBar(
-                            window: window,
-                            showRemaining: showRemaining,
-                            compact: compact,
-                            accentColor: accent
-                        )
-                    }
-                }
+            Spacer(minLength: 4)
 
-                if case .error(let msg) = state {
-                    HStack(spacing: 5) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.orange)
-                        Text(msg)
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
+            stateBadge
+        }
+    }
+
+    @ViewBuilder
+    private var contentBody: some View {
+        if case .planned = state, usesBrowserConnect {
+            HStack(spacing: 8) {
+                Text(needsAuthMessage)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                Button(action: onAuthenticate) {
+                    Text("Подключить")
+                        .fixedSize()
                 }
-            } else if case .needsAuth = state {
-                HStack(spacing: 8) {
-                    Text(needsAuthMessage)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button(action: usesBrowserConnect ? onAuthenticate : onOpenSettings) {
-                        Text(usesBrowserConnect ? "Подключить" : "Настроить")
-                            .font(.system(size: 11, weight: .semibold))
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .fixedSize()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .tint(accent)
+                .buttonStyle(.glisse(.prominent(accent: accent)))
+            }
+            .padding(.vertical, 2)
+        } else if case .planned = state {
+            HStack(spacing: 8) {
+                Image(systemName: "clock.badge.checkmark")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Text("Скоро")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+            }
+            .padding(.vertical, 2)
+        } else if !visibleWindows.isEmpty {
+            VStack(spacing: compact ? 6 : 7.5) {
+                ForEach(visibleWindows) { window in
+                    LimitProgressBar(
+                        window: window,
+                        showRemaining: showRemaining,
+                        compact: compact,
+                        accentColor: accent,
+                        isStale: isStaleSession
+                    )
                 }
-                .padding(.vertical, 2)
+            }
+
+            if case .needsAuth = state {
+                staleSessionPillRow
             } else if case .error(let msg) = state {
-                VStack(alignment: .leading, spacing: 5) {
+                cachedErrorPillRow(message: msg)
+            }
+        } else if case .needsAuth = state {
+            HStack(spacing: 8) {
+                Text(needsAuthMessage)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                Button(action: usesBrowserConnect ? onAuthenticate : onOpenSettings) {
+                    Text(usesBrowserConnect ? "Подключить" : "Настроить")
+                        .fixedSize()
+                }
+                .buttonStyle(.glisse(.prominent(accent: accent)))
+            }
+            .padding(.vertical, 2)
+        } else if case .error(let msg) = state {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(GlisseTokens.Status.warning)
+                        .padding(.top, 1)
                     Text(msg)
                         .font(.system(size: 11))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(GlisseTokens.Status.warning)
                         .lineLimit(2)
-                    HStack(spacing: 6) {
-                        if usesBrowserConnect {
-                            Button("Подключить", action: onAuthenticate)
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                                .fixedSize()
-                        }
-                        Button("Повторить", action: onRefresh)
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                    }
                 }
-            } else {
                 HStack(spacing: 6) {
-                    ProgressView()
-                        .controlSize(.small)
+                    if usesBrowserConnect {
+                        Button("Подключить", action: onAuthenticate)
+                            .buttonStyle(.glisse(.prominent(accent: accent)))
+                            .fixedSize()
+                    }
+                    Button("Повторить", action: onRefresh)
+                        .buttonStyle(.glisse(.pill))
+                        .fixedSize()
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    GlisseSpinner(size: 12, tint: accent)
                     Text("Получение лимитов...")
-                        .font(.system(size: 11))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
-                .padding(.vertical, 4)
-            }
-
-            if !compact, let snapshot, !visibleWindows.isEmpty {
-                HStack(spacing: 6) {
-                    Text(snapshot.sourceLabel)
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.tertiary)
-                    if let acc = snapshot.accountLabel {
-                        Text("• \(acc)")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Text(Formatting.relativeUpdatedString(from: snapshot.fetchedAt))
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.tertiary)
+                GlisseLinearProgress(value: nil, height: 5, accent: accent)
+                if !compact {
+                    PlaceholderLimitRow(compact: true)
                 }
             }
+            .padding(.vertical, 2)
         }
-        .padding(compact ? 8 : 11)
-        .background(GlassCardBackground(cornerRadius: compact ? 11 : 13, accent: accent))
+    }
+
+    private var staleSessionPillRow: some View {
+        let updatedText = Formatting.relativeUpdatedString(from: snapshot?.fetchedAt)
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let amber = GlisseTokens.Status.warning
+
+        return HStack(spacing: 6) {
+            Image(systemName: "clock.badge.exclamationmark")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(amber)
+
+            Text("Сессия истекла · \(updatedText)")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(colorScheme == .dark ? amber.opacity(0.95) : Color.primary.opacity(0.85))
+                .lineLimit(2)
+                .minimumScaleFactor(0.9)
+
+            Spacer(minLength: 4)
+
+            Button(action: usesBrowserConnect ? onAuthenticate : onOpenSettings) {
+                Text("Войти заново")
+                    .font(.system(size: 10, weight: .semibold))
+                    .fixedSize()
+            }
+            .buttonStyle(.glisse(.prominent(accent: amber)))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(
+            shape.fill(amber.opacity(colorScheme == .dark ? 0.14 : 0.12))
+        )
+        .overlay(
+            shape.strokeBorder(amber.opacity(0.32), lineWidth: 0.65)
+        )
+    }
+
+    private func cachedErrorPillRow(message: String) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let amber = GlisseTokens.Status.warning
+
+        return HStack(spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(amber)
+
+            Text(message)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            Button("Повторить", action: onRefresh)
+                .buttonStyle(.glisse(.pill))
+                .fixedSize()
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4.5)
+        .background(
+            shape.fill(amber.opacity(colorScheme == .dark ? 0.11 : 0.09))
+        )
+        .overlay(
+            shape.strokeBorder(amber.opacity(0.25), lineWidth: 0.6)
+        )
+    }
+
+    @ViewBuilder
+    private var footerMetadata: some View {
+        if !compact, let snapshot, !visibleWindows.isEmpty {
+            HStack(spacing: 6) {
+                Text(snapshot.sourceLabel)
+                    .font(GlisseTokens.Typography.caption)
+                    .foregroundStyle(.tertiary)
+                if let acc = snapshot.accountLabel {
+                    Text("• \(acc)")
+                        .font(GlisseTokens.Typography.caption)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Text(Formatting.relativeUpdatedString(from: snapshot.fetchedAt))
+                    .font(GlisseTokens.Typography.countdown)
+                    .foregroundStyle(.tertiary)
+            }
+        }
     }
 
     private var needsAuthMessage: String {
@@ -467,28 +533,22 @@ public struct ProviderCardView: View {
     private var stateBadge: some View {
         switch state {
         case .loading:
-            ProgressView()
-                .controlSize(.mini)
+            GlisseSpinner(size: 11, tint: accent)
         case .connected:
-            // Connected is obvious from the bars — no green "status light".
             EmptyView()
         case .needsAuth:
             Circle()
-                .fill(Color.orange)
+                .fill(GlisseTokens.Status.warning)
                 .frame(width: 7, height: 7)
-                .help("Нужен вход")
+                .shadow(color: GlisseTokens.Status.warning.opacity(0.55), radius: 3)
+                .help(isStaleSession ? "Сессия истекла" : "Нужен вход")
         case .error:
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.system(size: 11))
-                .foregroundStyle(.orange)
+                .foregroundStyle(GlisseTokens.Status.warning)
                 .help("Ошибка обновления")
         case .planned:
-            Text("Скоро")
-                .font(.system(size: 9.5, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1.5)
-                .background(Color.primary.opacity(0.08), in: Capsule())
+            GlisseBadge("Скоро", tone: .subtle)
         }
     }
 }

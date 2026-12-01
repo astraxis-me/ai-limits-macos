@@ -4,7 +4,7 @@ import Combine
 import AILimitsCore
 
 private final class MenuBarGlassPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
 
@@ -90,10 +90,13 @@ public final class MenuBarController: NSObject {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if let preferredId, !preferredId.isEmpty,
            manager.enabledProviders.contains(where: { $0.id == preferredId }),
+           manager.states[preferredId] != .needsAuth,
            let snap = manager.snapshots[preferredId] {
             return snap
         }
-        if let firstWithData = manager.enabledProviders.first(where: { manager.snapshots[$0.id] != nil }) {
+        if let firstWithData = manager.enabledProviders.first(where: {
+            manager.states[$0.id] != .needsAuth && manager.snapshots[$0.id] != nil
+        }) {
             return manager.snapshots[firstWithData.id]
         }
         return nil
@@ -144,8 +147,8 @@ public final class MenuBarController: NSObject {
         }
 
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
-        NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(nil)
+        panel.orderFrontRegardless()
         startClickOutsideMonitor()
     }
 
@@ -156,8 +159,8 @@ public final class MenuBarController: NSObject {
         let hosting = NSHostingView(rootView: root)
         hosting.wantsLayer = true
         hosting.layer?.backgroundColor = NSColor.clear.cgColor
-        // Match MenuBarPopoverView GlassBackground radius so panel corners stay clear.
-        hosting.layer?.cornerRadius = 16
+        // Match MenuBarPopoverView GlisseSurface radius so panel corners stay clear.
+        hosting.layer?.cornerRadius = GlisseTokens.Radius.menuTrayShell
         hosting.layer?.cornerCurve = .continuous
         hosting.layer?.masksToBounds = true
 

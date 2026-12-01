@@ -135,6 +135,49 @@ public struct CustomScriptProvider: UsageProvider {
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
+        let stdoutHandle = stdoutPipe.fileHandleForReading
+        let stderrHandle = stderrPipe.fileHandleForReading
+        let lock = NSLock()
+        let maxRetainedBytes = 512 * 1024
+        var outData = Data()
+        var errData = Data()
+        var outClosed = false
+        var errClosed = false
+
+        let ioGroup = DispatchGroup()
+        ioGroup.enter()
+        ioGroup.enter()
+
+        stdoutHandle.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            lock.lock()
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                if !outClosed {
+                    outClosed = true
+                    ioGroup.leave()
+                }
+            } else if outData.count < maxRetainedBytes {
+                outData.append(chunk.prefix(maxRetainedBytes - outData.count))
+            }
+            lock.unlock()
+        }
+
+        stderrHandle.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            lock.lock()
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                if !errClosed {
+                    errClosed = true
+                    ioGroup.leave()
+                }
+            } else if errData.count < maxRetainedBytes {
+                errData.append(chunk.prefix(maxRetainedBytes - errData.count))
+            }
+            lock.unlock()
+        }
+
         let semaphore = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in
             semaphore.signal()
@@ -143,19 +186,42 @@ public struct CustomScriptProvider: UsageProvider {
         do {
             try process.run()
         } catch {
+            lock.lock()
+            stdoutHandle.readabilityHandler = nil
+            stderrHandle.readabilityHandler = nil
+            if !outClosed { outClosed = true; ioGroup.leave() }
+            if !errClosed { errClosed = true; ioGroup.leave() }
+            lock.unlock()
             return .failure("Не удалось запустить скрипт: \(error.localizedDescription)")
         }
 
         let waitResult = semaphore.wait(timeout: .now() + timeoutSeconds)
         if waitResult == .timedOut {
-            if process.isRunning { process.terminate() }
+            if process.isRunning {
+                process.terminate()
+            }
+            lock.lock()
+            stdoutHandle.readabilityHandler = nil
+            stderrHandle.readabilityHandler = nil
+            if !outClosed { outClosed = true; ioGroup.leave() }
+            if !errClosed { errClosed = true; ioGroup.leave() }
+            lock.unlock()
             return .failure("Таймаут выполнения скрипта (\(Int(timeoutSeconds))с)")
         }
 
-        let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-        let outText = String(data: outData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let errText = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        _ = ioGroup.wait(timeout: .now() + 0.5)
+
+        lock.lock()
+        stdoutHandle.readabilityHandler = nil
+        stderrHandle.readabilityHandler = nil
+        if !outClosed { outClosed = true; ioGroup.leave() }
+        if !errClosed { errClosed = true; ioGroup.leave() }
+        let capturedOut = outData
+        let capturedErr = errData
+        lock.unlock()
+
+        let outText = String(data: capturedOut, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let errText = String(data: capturedErr, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         if process.terminationStatus != 0 {
             let msg = errText.isEmpty ? "Код возврата \(process.terminationStatus)" : errText

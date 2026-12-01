@@ -626,4 +626,97 @@ struct AILimitsTests {
         ])
         #expect(encoded == "code=4%2F0A%2Bb%3Dc%26d&grant_type=authorization_code")
     }
+
+    @Test("CustomScriptProvider drains large stderr (>300 KB) without deadlocking")
+    func testCustomScriptLargeStderrDoesNotDeadlock() async {
+        let cmd = #"head -c 350000 /dev/zero | tr '\0' 'x' >&2; echo '{"fiveHour":{"usedPercent":42},"weekly":{"usedPercent":12}}'"#
+        let config = ProviderConfig(
+            id: "test-large-stderr",
+            name: "Script",
+            kind: .customScript,
+            isEnabled: true,
+            accentHex: "#10B981",
+            symbolName: "terminal",
+            customScript: CustomScriptConfig(command: cmd, timeoutSeconds: 3)
+        )
+        let result = await CustomScriptProvider(config: config).fetchUsage()
+        guard case .success(let snapshot) = result else {
+            Issue.record("Expected success when draining large stderr, got \(result)")
+            return
+        }
+        #expect(abs((snapshot.fiveHour?.usedPercent ?? -1) - 42.0) < 0.01)
+        #expect(abs((snapshot.weekly?.usedPercent ?? -1) - 12.0) < 0.01)
+    }
+
+    @Test("CustomScriptProvider enforces timeout on hanging process")
+    func testCustomScriptRealTimeout() async {
+        let config = ProviderConfig(
+            id: "test-timeout",
+            name: "Script",
+            kind: .customScript,
+            isEnabled: true,
+            accentHex: "#10B981",
+            symbolName: "terminal",
+            customScript: CustomScriptConfig(command: "sleep 5", timeoutSeconds: 1)
+        )
+        let result = await CustomScriptProvider(config: config).fetchUsage()
+        guard case .failure(let message, _) = result else {
+            Issue.record("Expected failure timeout from CustomScriptProvider, got \(result)")
+            return
+        }
+        #expect(message.contains("Таймаут"))
+    }
+
+    @Test("ChatGPT and Claude fetchUsage return needsAuth after clearTokens without silent CLI re-import")
+    func testFetchUsageAfterClearDoesNotSilentlyReimport() async {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AILimitsTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = ConfigStore(directoryURL: tempDir)
+        ChatGPTOAuthService.saveTokens(
+            ChatGPTOAuthTokens(accessToken: "tok-gpt", refreshToken: "ref-gpt", accountId: "acc-1"),
+            to: store
+        )
+        ClaudeOAuthService.saveTokens(
+            ClaudeOAuthTokens(accessToken: "tok-claude", refreshToken: "ref-claude"),
+            to: store
+        )
+
+        ChatGPTOAuthService.clearTokens(in: store)
+        ClaudeOAuthService.clearTokens(in: store)
+
+        #expect(ChatGPTOAuthService.loadTokens(from: store) == nil)
+        #expect(ClaudeOAuthService.loadTokens(from: store) == nil)
+
+        let gptResult = await ChatGPTOAuthService.fetchUsage(configStore: store)
+        guard case .needsAuth = gptResult else {
+            Issue.record("Expected .needsAuth from ChatGPTOAuthService after clearTokens, got \(gptResult)")
+            return
+        }
+        #expect(ChatGPTOAuthService.loadTokens(from: store) == nil)
+
+        let claudeResult = await ClaudeOAuthService.fetchUsage(configStore: store)
+        guard case .needsAuth = claudeResult else {
+            Issue.record("Expected .needsAuth from ClaudeOAuthService after clearTokens, got \(claudeResult)")
+            return
+        }
+        #expect(ClaudeOAuthService.loadTokens(from: store) == nil)
+
+        // Calling legacy no-op hook or ChatGPTProvider must also not resurrect tokens.
+        ChatGPTOAuthService.importCodexAuthIfNeeded(configStore: store)
+        #expect(ChatGPTOAuthService.loadTokens(from: store) == nil)
+    }
+
+    @Test("ConfigStore.setSecret returns an error when persistence path is blocked")
+    func testConfigStoreSetSecretReturnsErrorOnFailure() throws {
+        let tempFile = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AILimitsTests-file-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tempFile) }
+        try Data("not-a-directory".utf8).write(to: tempFile)
+
+        let store = ConfigStore(directoryURL: tempFile)
+        let err = store.setSecret("secret-value", for: "grok")
+        #expect(err != nil)
+    }
 }

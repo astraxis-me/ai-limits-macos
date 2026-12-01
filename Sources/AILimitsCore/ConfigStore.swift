@@ -128,7 +128,8 @@ public final class ConfigStore: @unchecked Sendable {
         return nil
     }
 
-    public func setSecret(_ secret: String?, for providerId: String) {
+    @discardableResult
+    public func setSecret(_ secret: String?, for providerId: String) -> Error? {
         lock.lock()
         defer { lock.unlock() }
         var all = loadSecretsLocked()
@@ -137,7 +138,7 @@ public final class ConfigStore: @unchecked Sendable {
         } else {
             all.removeValue(forKey: providerId)
         }
-        saveSecretsLocked(all)
+        return saveSecretsLocked(all)
     }
 
     private func loadSecretsLocked() -> [String: String] {
@@ -148,14 +149,15 @@ public final class ConfigStore: @unchecked Sendable {
         return decoded
     }
 
-    private func saveSecretsLocked(_ secrets: [String: String]) {
+    private func saveSecretsLocked(_ secrets: [String: String]) -> Error? {
         do {
             try ensureDirectory()
             let data = try encoder.encode(secrets)
             try data.write(to: secretsURL, options: [.atomic])
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: secretsURL.path)
+            return nil
         } catch {
-            // Best-effort secrets persistence
+            return error
         }
     }
 }

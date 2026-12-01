@@ -60,24 +60,27 @@ public enum ClaudeOAuthService {
         return try? dec.decode(ClaudeOAuthTokens.self, from: data)
     }
 
-    public static func saveTokens(_ tokens: ClaudeOAuthTokens, to configStore: ConfigStore) {
+    @discardableResult
+    public static func saveTokens(_ tokens: ClaudeOAuthTokens, to configStore: ConfigStore) -> Error? {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(tokens),
            let str = String(data: data, encoding: .utf8) {
-            configStore.setSecret(str, for: secretKey)
+            return configStore.setSecret(str, for: secretKey)
         }
+        return nil
     }
 
-    public static func clearTokens(in configStore: ConfigStore) {
+    @discardableResult
+    public static func clearTokens(in configStore: ConfigStore) -> Error? {
         configStore.setSecret(nil, for: secretKey)
     }
 
-    /// Import from Claude Code Keychain / `~/.claude/.credentials.json` when app has no tokens yet.
-    public static func importClaudeCodeAuthIfNeeded(configStore: ConfigStore) {
-        guard loadTokens(from: configStore) == nil else { return }
-        guard let imported = readClaudeCodeCredentials() else { return }
-        saveTokens(imported, to: configStore)
+    /// Explicit import from Claude Code Keychain / `~/.claude/.credentials.json`.
+    @discardableResult
+    public static func importFromClaudeCode(configStore: ConfigStore) -> Bool {
+        guard let imported = readClaudeCodeCredentials() else { return false }
+        return saveTokens(imported, to: configStore) == nil
     }
 
     public static func hasClaudeCodeCredentialsOnDisk() -> Bool {
@@ -259,6 +262,9 @@ public enum ClaudeOAuthService {
             fallbackPlan: tokens.subscriptionType
         )
         if case .success(let updated) = res {
+            guard loadTokens(from: configStore)?.refreshToken == tokens.refreshToken else {
+                return nil
+            }
             saveTokens(updated, to: configStore)
             return updated
         }
@@ -344,8 +350,6 @@ public enum ClaudeOAuthService {
     }
 
     public static func fetchUsage(configStore: ConfigStore) async -> UsageFetchResult {
-        importClaudeCodeAuthIfNeeded(configStore: configStore)
-
         guard var tokens = loadTokens(from: configStore) else {
             return .needsAuth(reason: "Войдите в Claude через браузер или Claude Code")
         }
@@ -370,15 +374,6 @@ public enum ClaudeOAuthService {
                     return .needsAuth(reason: "Сессия Claude истекла — войдите заново")
                 case .failure(let msg, let raw):
                     return .failure(msg, rawDebug: raw)
-                }
-            }
-            // Try re-importing Claude Code credentials once.
-            clearTokens(in: configStore)
-            importClaudeCodeAuthIfNeeded(configStore: configStore)
-            if let imported = loadTokens(from: configStore), imported.accessToken != tokens.accessToken {
-                let retry = await performUsageRequest(tokens: imported)
-                if case .success(let snapshot) = retry {
-                    return .success(snapshot)
                 }
             }
             return .needsAuth(reason: "Сессия Claude истекла — войдите заново")

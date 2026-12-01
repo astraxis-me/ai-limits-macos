@@ -169,21 +169,71 @@ final class AppUpdater: ObservableObject {
             throw AppUpdaterError.installFailed("в архиве нет AI Limits.app")
         }
 
+        let infoPlistURL = appURL.appendingPathComponent("Contents/Info.plist")
+        guard let plistData = try? Data(contentsOf: infoPlistURL),
+              let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] else {
+            throw AppUpdaterError.installFailed("в бандле отсутствует или повреждён Info.plist")
+        }
+        let bundleId = plist["CFBundleIdentifier"] as? String
+        let shortVersion = plist["CFBundleShortVersionString"] as? String
+        guard bundleId == "com.batyaos.ailimits" else {
+            throw AppUpdaterError.installFailed("неверный CFBundleIdentifier: \(bundleId ?? "nil")")
+        }
+        guard shortVersion == version else {
+            throw AppUpdaterError.installFailed("версия бандла (\(shortVersion ?? "nil")) не совпадает с релизом (\(version))")
+        }
+
         let target = URL(fileURLWithPath: "/Applications/AI Limits.app")
+        let staging = URL(fileURLWithPath: "/Applications/.AI Limits.app.new")
+        let backup = URL(fileURLWithPath: "/Applications/.AI Limits.app.backup")
         let companion = workDir.appendingPathComponent("install-and-relaunch.sh")
         let script = """
         #!/bin/zsh
         set -euo pipefail
+
+        TARGET=\(shellQuote(target.path))
+        STAGING=\(shellQuote(staging.path))
+        BACKUP=\(shellQuote(backup.path))
+        SRC=\(shellQuote(appURL.path))
+        WORKDIR=\(shellQuote(workDir.path))
+        ZIPFILE=\(shellQuote(zipURL.path))
+
+        moved_backup=0
+        installed_new=0
+
+        cleanup() {
+            local rc=$?
+            if [[ $rc -ne 0 ]]; then
+                /bin/rm -rf "$STAGING" || true
+                if [[ $moved_backup -eq 1 && $installed_new -eq 0 && -d "$BACKUP" ]]; then
+                    /bin/rm -rf "$TARGET" || true
+                    /bin/mv "$BACKUP" "$TARGET" || true
+                fi
+            fi
+            /bin/rm -rf "$WORKDIR" || true
+            /bin/rm -f "$ZIPFILE" || true
+        }
+        trap cleanup EXIT
+
         sleep 1
         /usr/bin/pkill -x AILimits 2>/dev/null || true
         sleep 0.5
-        /bin/rm -rf \(shellQuote(target.path))
-        /usr/bin/ditto --norsrc \(shellQuote(appURL.path)) \(shellQuote(target.path))
-        /usr/bin/xattr -cr \(shellQuote(target.path)) || true
-        /usr/bin/codesign --force --deep --sign - \(shellQuote(target.path)) 2>/dev/null || true
-        /usr/bin/open \(shellQuote(target.path))
-        /bin/rm -rf \(shellQuote(workDir.path))
-        /bin/rm -f \(shellQuote(zipURL.path))
+
+        /bin/rm -rf "$STAGING" "$BACKUP"
+        /usr/bin/ditto --norsrc "$SRC" "$STAGING"
+        /usr/bin/xattr -cr "$STAGING"
+        /usr/bin/codesign --force --deep --sign - "$STAGING"
+        /usr/bin/codesign --verify --deep --strict "$STAGING"
+
+        if [[ -d "$TARGET" ]]; then
+            /bin/mv "$TARGET" "$BACKUP"
+            moved_backup=1
+        fi
+
+        /bin/mv "$STAGING" "$TARGET"
+        /usr/bin/open "$TARGET"
+        installed_new=1
+        /bin/rm -rf "$BACKUP"
         """
         try script.write(to: companion, atomically: true, encoding: .utf8)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: companion.path)
@@ -204,12 +254,6 @@ final class AppUpdater: ObservableObject {
                 if url.pathExtension == "app", url.lastPathComponent == "AI Limits.app" {
                     return url
                 }
-            }
-        }
-        // Fallback: any .app
-        if let enumerator = fm.enumerator(at: directory, includingPropertiesForKeys: nil) {
-            for case let url as URL in enumerator where url.pathExtension == "app" {
-                return url
             }
         }
         return nil
