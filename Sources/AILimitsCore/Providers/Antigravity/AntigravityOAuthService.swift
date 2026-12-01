@@ -307,23 +307,33 @@ public enum AntigravityOAuthService {
         }
 
         let accessToken = tokens.accessToken
-        let projectId = await resolveProjectId(accessToken: accessToken, stored: tokens.projectId)
-        if let projectId, tokens.projectId != projectId {
+        let resolved = await resolveProjectId(accessToken: accessToken, stored: tokens.projectId)
+        let projectId = resolved.projectId ?? tokens.projectId
+        if let resolvedProject = resolved.projectId, tokens.projectId != resolvedProject {
             tokens = AntigravityOAuthTokens(
                 accessToken: tokens.accessToken,
                 refreshToken: tokens.refreshToken,
                 expiresAt: tokens.expiresAt,
                 email: tokens.email,
-                projectId: projectId
+                projectId: resolvedProject
             )
             saveTokens(tokens, to: configStore)
         }
 
-        let quotaResult = await fetchQuotaSummary(accessToken: accessToken, projectId: projectId ?? tokens.projectId)
+        var quotaResult = await fetchQuotaSummary(accessToken: accessToken, projectId: projectId)
+        if case .needsAuth = quotaResult,
+           let refreshed = await refreshTokens(tokens, configStore: configStore) {
+            tokens = refreshed
+            let retryResolved = await resolveProjectId(accessToken: refreshed.accessToken, stored: refreshed.projectId)
+            let retryProject = retryResolved.projectId ?? refreshed.projectId
+            quotaResult = await fetchQuotaSummary(accessToken: refreshed.accessToken, projectId: retryProject)
+        }
+
         switch quotaResult {
         case .success(let rawJSON, let json, let plan):
             // Only show a plan badge when the API actually returns a subscription/tier.
-            if let snap = AntigravityQuotaParser.parse(json: json, rawJSON: rawJSON, email: tokens.email, planName: plan) {
+            let effectivePlan = plan ?? resolved.plan
+            if let snap = AntigravityQuotaParser.parse(json: json, rawJSON: rawJSON, email: tokens.email, planName: effectivePlan) {
                 return .success(snap)
             }
             return .failure("Не удалось разобрать квоты Antigravity", rawDebug: rawJSON)
@@ -353,8 +363,8 @@ public enum AntigravityOAuthService {
         )
     }
 
-    private static func resolveProjectId(accessToken: String, stored: String?) async -> String? {
-        if let stored, !stored.isEmpty { return stored }
+    private static func resolveProjectId(accessToken: String, stored: String?) async -> (projectId: String?, plan: String?) {
+        if let stored, !stored.isEmpty { return (stored, nil) }
         let metadata: [String: String] = [
             "ideType": "ANTIGRAVITY",
             "platform": "PLATFORM_UNSPECIFIED",
@@ -368,12 +378,11 @@ public enum AntigravityOAuthService {
         )
         guard case .success(_, let json, let plan) = outcome,
               let root = json as? [String: Any] else {
-            return nil
+            return (nil, nil)
         }
         let cloudaicompanion = root["cloudaicompanionProject"] as? String
         let project = (root["project"] as? String) ?? cloudaicompanion
-        _ = plan
-        return project?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        return (project?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty, plan)
     }
 
     private static func postJSON(
@@ -428,10 +437,12 @@ public enum AntigravityOAuthService {
         return raw
     }
 
-    private static func formURLEncoded(_ pairs: [(String, String)]) -> String {
-        pairs.map { key, value in
-            let k = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
-            let v = value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? value
+    public static func formURLEncoded(_ pairs: [(String, String)]) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return pairs.map { key, value in
+            let k = key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key
+            let v = value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
             return "\(k)=\(v)"
         }.joined(separator: "&")
     }

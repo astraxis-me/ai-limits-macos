@@ -547,20 +547,24 @@ struct AILimitsTests {
         #expect(snap.planName == "Plus")
     }
 
-    @Test("Claude oauth/usage maps five_hour and seven_day utilization")
+    @Test("Claude oauth/usage maps five_hour and seven_day utilization on 0-100 scale")
     func testClaudeOAuthUsageParser() throws {
         let json: [String: Any] = [
             "five_hour": [
-                "utilization": 0.42,
-                "resets_at": "2026-12-01T12:00:00Z"
+                "utilization": 0.5,
+                "resets_at": "2026-03-10T04:59:59.000000+00:00"
             ],
             "seven_day": [
                 "utilization": 61,
                 "resets_at": "2026-12-07T08:00:00Z"
             ],
             "seven_day_sonnet": [
-                "utilization": 0.1,
+                "utilization": 1.0,
                 "resets_at": "2026-12-07T08:00:00Z"
+            ],
+            "extra_usage": [
+                "is_enabled": false,
+                "utilization": 10.0
             ]
         ]
         let snap = try #require(
@@ -571,9 +575,12 @@ struct AILimitsTests {
                 planName: "Pro"
             )
         )
-        #expect(abs((snap.fiveHour?.usedPercent ?? -1) - 42) < 0.01)
+        #expect(abs((snap.fiveHour?.usedPercent ?? -1) - 0.5) < 0.01)
+        #expect(snap.fiveHour?.resetsAt != nil)
         #expect(abs((snap.weekly?.usedPercent ?? -1) - 61) < 0.01)
-        #expect(snap.extraWindows.contains(where: { $0.id == "claude-7d-sonnet" }))
+        let sonnet = try #require(snap.extraWindows.first(where: { $0.id == "claude-7d-sonnet" }))
+        #expect(abs(sonnet.usedPercent - 1.0) < 0.01)
+        #expect(!snap.extraWindows.contains(where: { $0.id == "claude-extra" }))
         #expect(snap.planName == "Pro")
     }
 
@@ -609,5 +616,14 @@ struct AILimitsTests {
         #expect(tokens.refreshToken == "sk-ant-ort01-test")
         #expect(tokens.subscriptionType == "pro")
         #expect(tokens.expiresAt != nil)
+    }
+
+    @Test("Antigravity formURLEncoded escapes reserved RFC 3986 characters")
+    func testAntigravityFormURLEncodedEscapesReservedChars() {
+        let encoded = AntigravityOAuthService.formURLEncoded([
+            ("code", "4/0A+b=c&d"),
+            ("grant_type", "authorization_code")
+        ])
+        #expect(encoded == "code=4%2F0A%2Bb%3Dc%26d&grant_type=authorization_code")
     }
 }

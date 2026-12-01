@@ -52,13 +52,15 @@ final class AppUpdater: ObservableObject {
         let key = "ailimits.lastUpdateCheck"
         let last = UserDefaults.standard.object(forKey: key) as? Date ?? .distantPast
         guard Date().timeIntervalSince(last) > 12 * 3600 else { return }
-        UserDefaults.standard.set(Date(), forKey: key)
         do {
             let info = try await fetchLatestUpdate()
+            UserDefaults.standard.set(Date(), forKey: key)
             availableUpdate = info
             presentUpdateAlert(info, allowSkip: true)
+        } catch AppUpdaterError.upToDate {
+            UserDefaults.standard.set(Date(), forKey: key)
         } catch {
-            // Silent on launch.
+            // Silent on launch — retry next launch if network was unavailable.
         }
     }
 
@@ -235,9 +237,10 @@ final class AppUpdater: ObservableObject {
             alert.addButton(withTitle: "Страница релиза")
         }
         let response = alert.runModal()
+        let releaseBtn: NSApplication.ModalResponse = allowSkip ? .alertThirdButtonReturn : .alertSecondButtonReturn
         if response == .alertFirstButtonReturn {
             Task { await install(info) }
-        } else if response == .alertThirdButtonReturn, let url = info.htmlURL {
+        } else if info.htmlURL != nil, response == releaseBtn, let url = info.htmlURL {
             NSWorkspace.shared.open(url)
         }
     }

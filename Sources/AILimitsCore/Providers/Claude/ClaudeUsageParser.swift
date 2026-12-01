@@ -54,8 +54,9 @@ public enum ClaudeUsageParser {
         windowSeconds: Int?
     ) -> LimitWindow? {
         guard let dict = value as? [String: Any] else { return nil }
+        if (dict["is_enabled"] as? Bool) == false { return nil }
         guard let utilization = Formatting.parseDouble(dict["utilization"]) else { return nil }
-        let usedPercent = utilization <= 1.0 ? utilization * 100.0 : utilization
+        let usedPercent = max(0, min(100, utilization))
         let resetsAt = Formatting.parseFlexibleDate(dict["resets_at"] ?? dict["resetsAt"])
         return LimitWindow(
             id: id,
