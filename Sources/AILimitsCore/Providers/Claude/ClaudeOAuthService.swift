@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 public struct ClaudeOAuthTokens: Codable, Equatable, Sendable {
     public let accessToken: String
@@ -28,26 +27,40 @@ public enum ClaudeOAuthService {
     public static let clientId = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
     public static let authorizeEndpoint = "https://claude.ai/oauth/authorize"
     public static let tokenEndpoint = "https://platform.claude.com/v1/oauth/token"
-    public static let redirectURI = "https://console.anthropic.com/oauth/code/callback"
+    public static let callbackPath = "/callback"
+    public static let candidateCallbackPorts: [UInt16] = [54545, 54546, 54547, 54548]
+    public static let redirectURI = "http://localhost:54545/callback"
     public static let usageURL = "https://api.anthropic.com/api/oauth/usage"
     public static let usageBetaHeader = "oauth-2025-04-20"
-    public static let scope = "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload"
+    public static let scope = "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload"
     public static let secretKey = "claude-oauth"
-    public static let keychainService = "Claude Code-credentials"
 
-    public static func buildAuthorizationURL(state: String, codeChallenge: String) -> URL? {
+    public static func buildAuthorizationURL(
+        state: String,
+        codeChallenge: String,
+        redirectURI: String = ClaudeOAuthService.redirectURI
+    ) -> URL? {
         guard var comps = URLComponents(string: authorizeEndpoint) else { return nil }
-        comps.queryItems = [
-            URLQueryItem(name: "code", value: "true"),
-            URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "client_id", value: clientId),
-            URLQueryItem(name: "redirect_uri", value: redirectURI),
-            URLQueryItem(name: "scope", value: scope),
-            URLQueryItem(name: "code_challenge", value: codeChallenge),
-            URLQueryItem(name: "code_challenge_method", value: "S256"),
-            URLQueryItem(name: "state", value: state)
+        let params: [(String, String)] = [
+            ("code", "true"),
+            ("client_id", clientId),
+            ("response_type", "code"),
+            ("redirect_uri", redirectURI),
+            ("scope", scope),
+            ("code_challenge", codeChallenge),
+            ("code_challenge_method", "S256"),
+            ("state", state)
         ]
+        comps.percentEncodedQuery = params
+            .map { "\(percentEncode($0.0))=\(percentEncode($0.1))" }
+            .joined(separator: "&")
         return comps.url
+    }
+
+    private static func percentEncode(_ value: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
     }
 
     public static func loadTokens(from configStore: ConfigStore) -> ClaudeOAuthTokens? {
@@ -76,7 +89,7 @@ public enum ClaudeOAuthService {
         configStore.setSecret(nil, for: secretKey)
     }
 
-    /// Explicit import from Claude Code Keychain / `~/.claude/.credentials.json`.
+    /// Explicit import from `~/.claude/.credentials.json` (never prompts macOS Keychain).
     @discardableResult
     public static func importFromClaudeCode(configStore: ConfigStore) -> Bool {
         guard let imported = readClaudeCodeCredentials() else { return false }
@@ -88,10 +101,6 @@ public enum ClaudeOAuthService {
     }
 
     public static func readClaudeCodeCredentials() -> ClaudeOAuthTokens? {
-        if let data = readKeychainCredentialsData(),
-           let tokens = parseClaudeCodeCredentialsJSON(data) {
-            return tokens
-        }
         let fileURL = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".claude/.credentials.json")
         guard let data = try? Data(contentsOf: fileURL),
@@ -122,27 +131,6 @@ public enum ClaudeOAuthService {
             expiresAt: expiresAt,
             subscriptionType: subscription
         )
-    }
-
-    private static func readKeychainCredentialsData() -> Data? {
-        let accounts = [NSUserName(), ProcessInfo.processInfo.userName, ""]
-        for account in accounts {
-            var query: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: keychainService,
-                kSecReturnData as String: true,
-                kSecMatchLimit as String: kSecMatchLimitOne
-            ]
-            if !account.isEmpty {
-                query[kSecAttrAccount as String] = account
-            }
-            var item: CFTypeRef?
-            let status = SecItemCopyMatching(query as CFDictionary, &item)
-            if status == errSecSuccess, let data = item as? Data, !data.isEmpty {
-                return data
-            }
-        }
-        return nil
     }
 
     /// Split `authorization_code#state` from the Anthropic callback page.
@@ -194,49 +182,137 @@ public enum ClaudeOAuthService {
         onStatus("Подготовка OAuth авторизации Claude...")
         let pkce = PKCE.generate()
         let expectedState = PKCE.generateState()
-        guard let authURL = buildAuthorizationURL(state: expectedState, codeChallenge: pkce.challenge) else {
+
+        var startedServer: LoopbackOAuthServer?
+        var boundPort: UInt16 = 54545
+        var lastStartError: Error?
+        var pendingCallback: Result<(code: String?, state: String?, error: String?), Error>?
+
+        let lock = NSLock()
+        var continuationBox: CheckedContinuation<Result<(code: String?, state: String?, error: String?), Error>, Never>?
+        var resumed = false
+        var timeoutWork: DispatchWorkItem?
+
+        @Sendable func finishOnce(_ res: Result<(code: String?, state: String?, error: String?), Error>, server: LoopbackOAuthServer?) {
+            lock.lock()
+            if resumed {
+                lock.unlock()
+                return
+            }
+            resumed = true
+            timeoutWork?.cancel()
+            timeoutWork = nil
+            let cont = continuationBox
+            continuationBox = nil
+            if cont == nil {
+                pendingCallback = res
+            }
+            lock.unlock()
+            server?.stop()
+            cont?.resume(returning: res)
+        }
+
+        for port in candidateCallbackPorts {
+            let candidate = LoopbackOAuthServer(port: port)
+            do {
+                try candidate.start(pathPrefix: callbackPath) { result in
+                    finishOnce(result, server: candidate)
+                }
+                startedServer = candidate
+                boundPort = port
+                break
+            } catch {
+                lastStartError = error
+            }
+        }
+
+        guard let server = startedServer else {
+            return .failure(lastStartError ?? NSError(domain: "ClaudeOAuthService", code: -12, userInfo: [
+                NSLocalizedDescriptionKey: "Не удалось запустить локальный callback-сервер для Claude OAuth"
+            ]))
+        }
+
+        let dynamicRedirectURI = "http://localhost:\(boundPort)\(callbackPath)"
+        guard let authURL = buildAuthorizationURL(
+            state: expectedState,
+            codeChallenge: pkce.challenge,
+            redirectURI: dynamicRedirectURI
+        ) else {
+            server.stop()
             return .failure(NSError(domain: "ClaudeOAuthService", code: -1, userInfo: [
                 NSLocalizedDescriptionKey: "Не удалось сформировать OAuth URL"
             ]))
         }
 
-        guard let session else {
-            return .failure(NSError(domain: "ClaudeOAuthService", code: -12, userInfo: [
-                NSLocalizedDescriptionKey: "Нет активной OAuth-сессии для вставки кода."
-            ]))
-        }
-
+        onStatus("Открываем браузер по умолчанию для входа в Claude...")
         onOpenURL(authURL)
-        onStatus("Войдите в Claude, затем скопируйте код со страницы и вставьте его сюда.")
+        onStatus("Ожидаем подтверждения входа в Claude...")
 
-        let pasteResult = await session.waitForManualAuthorizationCode {
-            // cancel path handled by session
+        let callbackResult: Result<(code: String?, state: String?, error: String?), Error> = await withCheckedContinuation { continuation in
+            lock.lock()
+            if let already = pendingCallback {
+                pendingCallback = nil
+                lock.unlock()
+                continuation.resume(returning: already)
+                return
+            }
+            continuationBox = continuation
+            let timeout = DispatchWorkItem {
+                finishOnce(.failure(NSError(domain: "ClaudeOAuthService", code: -2, userInfo: [
+                    NSLocalizedDescriptionKey: "Время ожидания входа в Claude истекло (180 сек)"
+                ])), server: server)
+            }
+            timeoutWork = timeout
+            DispatchQueue.global().asyncAfter(deadline: .now() + 180, execute: timeout)
+            lock.unlock()
+
+            session?.attach(server: server) {
+                finishOnce(.failure(NSError(domain: "ClaudeOAuthService", code: -999, userInfo: [
+                    NSLocalizedDescriptionKey: "Авторизация отменена пользователем."
+                ])), server: server)
+            }
         }
 
-        switch pasteResult {
+        switch callbackResult {
         case .failure(let error):
             return .failure(error)
-        case .success(let pasted):
-            switch parsePastedAuthorizationPayload(pasted, expectedState: expectedState) {
-            case .failure(let error):
-                return .failure(error)
-            case .success(let payload):
-                onStatus("Обмен кода на токен Claude...")
-                let exchange = await exchangeCodeForTokens(code: payload.code, codeVerifier: pkce.verifier, state: expectedState)
-                if case .success(let tokens) = exchange {
-                    saveTokens(tokens, to: configStore)
-                }
-                return exchange
+        case .success(let payload):
+            if let oauthError = payload.error, !oauthError.isEmpty {
+                return .failure(NSError(domain: "ClaudeOAuthService", code: -4, userInfo: [
+                    NSLocalizedDescriptionKey: "Ошибка OAuth Claude: \(oauthError)"
+                ]))
             }
+            guard payload.state == expectedState else {
+                return .failure(NSError(domain: "ClaudeOAuthService", code: -3, userInfo: [
+                    NSLocalizedDescriptionKey: "Несовпадение OAuth state — попробуйте снова."
+                ]))
+            }
+            guard let code = payload.code, !code.isEmpty else {
+                return .failure(NSError(domain: "ClaudeOAuthService", code: -4, userInfo: [
+                    NSLocalizedDescriptionKey: "Claude не вернул код авторизации."
+                ]))
+            }
+
+            onStatus("Обмен кода на токен Claude...")
+            let exchange = await exchangeCodeForTokens(
+                code: code,
+                codeVerifier: pkce.verifier,
+                state: expectedState,
+                redirectURI: dynamicRedirectURI
+            )
+            if case .success(let tokens) = exchange {
+                saveTokens(tokens, to: configStore)
+            }
+            return exchange
         }
     }
 
     private static func exchangeCodeForTokens(
         code: String,
         codeVerifier: String,
-        state: String
+        state: String,
+        redirectURI: String
     ) async -> Result<ClaudeOAuthTokens, Error> {
-        // Anthropic token endpoint expects JSON for this client in practice; form is also accepted by some mirrors.
         let body: [String: String] = [
             "grant_type": "authorization_code",
             "client_id": clientId,
@@ -350,36 +426,138 @@ public enum ClaudeOAuthService {
     }
 
     public static func fetchUsage(configStore: ConfigStore) async -> UsageFetchResult {
-        guard var tokens = loadTokens(from: configStore) else {
-            return .needsAuth(reason: "Войдите в Claude через браузер или Claude Code")
-        }
-
-        if let expiresAt = tokens.expiresAt, expiresAt.timeIntervalSinceNow < 60 {
-            if let refreshed = await refreshTokens(tokens, configStore: configStore) {
-                tokens = refreshed
-            }
-        }
-
-        let first = await performUsageRequest(tokens: tokens)
-        switch first {
-        case .success(let snapshot):
-            return .success(snapshot)
-        case .unauthorized:
-            if let refreshed = await refreshTokens(tokens, configStore: configStore) {
-                let retry = await performUsageRequest(tokens: refreshed)
-                switch retry {
-                case .success(let snapshot):
-                    return .success(snapshot)
-                case .unauthorized:
-                    return .needsAuth(reason: "Сессия Claude истекла — войдите заново")
-                case .failure(let msg, let raw):
-                    return .failure(msg, rawDebug: raw)
+        if var tokens = loadTokens(from: configStore) {
+            if let expiresAt = tokens.expiresAt, expiresAt.timeIntervalSinceNow < 60 {
+                if let refreshed = await refreshTokens(tokens, configStore: configStore) {
+                    tokens = refreshed
                 }
             }
-            return .needsAuth(reason: "Сессия Claude истекла — войдите заново")
-        case .failure(let msg, let raw):
-            return .failure(msg, rawDebug: raw)
+
+            let first = await performUsageRequest(tokens: tokens)
+            switch first {
+            case .success(let snapshot):
+                return .success(snapshot)
+            case .unauthorized:
+                if let refreshed = await refreshTokens(tokens, configStore: configStore) {
+                    let retry = await performUsageRequest(tokens: refreshed)
+                    switch retry {
+                    case .success(let snapshot):
+                        return .success(snapshot)
+                    case .unauthorized:
+                        return .needsAuth(reason: "Сессия Claude истекла — войдите заново")
+                    case .failure(let msg, let raw):
+                        return .failure(msg, rawDebug: raw)
+                    }
+                }
+                return .needsAuth(reason: "Сессия Claude истекла — войдите заново")
+            case .failure(let msg, let raw):
+                return .failure(msg, rawDebug: raw)
+            }
         }
+
+        if let rawCookie = configStore.secret(for: "claude")?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawCookie.isEmpty {
+            return await fetchWebSessionUsage(cookieHeader: rawCookie)
+        }
+
+        return .needsAuth(reason: "Добавьте Cookie / sessionKey из claude.ai в настройках")
+    }
+
+    public static func normalizedWebCookieHeader(from rawInput: String) -> String? {
+        if let parsed = CookieHeaderParser.extractCookieHeader(from: rawInput) {
+            return parsed
+        }
+        let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if !trimmed.contains("="), !trimmed.contains(" ") {
+            return "sessionKey=\(trimmed)"
+        }
+        return nil
+    }
+
+    public static func parseOrganizationSelection(from data: Data) -> (uuid: String, name: String?)? {
+        guard let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+              !list.isEmpty else {
+            return nil
+        }
+        let preferred = list.first { org in
+            let caps = (org["capabilities"] as? [String]) ?? []
+            return caps.contains("chat") || caps.contains("claude_pro") || caps.contains("claude_max")
+        } ?? list[0]
+        guard let uuid = preferred["uuid"] as? String, !uuid.isEmpty else {
+            return nil
+        }
+        return (uuid: uuid, name: preferred["name"] as? String)
+    }
+
+    private static func fetchWebSessionUsage(cookieHeader: String) async -> UsageFetchResult {
+        guard let orgsURL = URL(string: "https://claude.ai/api/organizations") else {
+            return .failure("Неверный URL claude.ai")
+        }
+        var orgReq = URLRequest(url: orgsURL, timeoutInterval: 15)
+        orgReq.httpMethod = "GET"
+        applyBrowserHeaders(to: &orgReq, cookieHeader: cookieHeader)
+
+        do {
+            let (orgData, orgResp) = try await URLSession.shared.data(for: orgReq)
+            let orgStatus = (orgResp as? HTTPURLResponse)?.statusCode ?? 0
+            let orgRaw = String(data: orgData, encoding: .utf8) ?? ""
+            if orgStatus == 401 || orgStatus == 403 {
+                if orgRaw.contains("Just a moment") || orgRaw.contains("<!DOCTYPE html") {
+                    return .failure("Cloudflare отклонил запрос — вставьте полный Copy as cURL из DevTools (с cf_clearance).", rawDebug: orgRaw)
+                }
+                return .needsAuth(reason: "Сессия claude.ai истекла — обновите Cookie / sessionKey")
+            }
+            guard orgStatus >= 200 && orgStatus < 300 else {
+                return .failure("claude.ai HTTP \(orgStatus)", rawDebug: orgRaw)
+            }
+            guard let org = parseOrganizationSelection(from: orgData) else {
+                return .failure("Не удалось определить организацию claude.ai", rawDebug: orgRaw)
+            }
+
+            guard let usageURL = URL(string: "https://claude.ai/api/organizations/\(org.uuid)/usage") else {
+                return .failure("Неверный usage URL claude.ai")
+            }
+            var usageReq = URLRequest(url: usageURL, timeoutInterval: 15)
+            usageReq.httpMethod = "GET"
+            applyBrowserHeaders(to: &usageReq, cookieHeader: cookieHeader)
+
+            let (usageData, usageResp) = try await URLSession.shared.data(for: usageReq)
+            let usageStatus = (usageResp as? HTTPURLResponse)?.statusCode ?? 0
+            let usageRaw = String(data: usageData, encoding: .utf8) ?? ""
+            if usageStatus == 401 || usageStatus == 403 {
+                return .needsAuth(reason: "Сессия claude.ai истекла — обновите Cookie / sessionKey")
+            }
+            guard usageStatus >= 200 && usageStatus < 300 else {
+                return .failure("claude.ai usage HTTP \(usageStatus)", rawDebug: usageRaw)
+            }
+            guard let json = try? JSONSerialization.jsonObject(with: usageData) else {
+                return .failure("Ответ claude.ai не является валидным JSON", rawDebug: usageRaw)
+            }
+            if let snapshot = ClaudeUsageParser.parseOAuthUsage(
+                json: json,
+                rawJSON: usageRaw,
+                accountLabel: org.name,
+                planName: nil,
+                sourceLabel: "claude.ai (Cookie)"
+            ) {
+                return .success(snapshot)
+            }
+            return .failure("Ответ claude.ai не содержит лимитов 5ч / неделя", rawDebug: usageRaw)
+        } catch {
+            return .failure("Сетевая ошибка: \(error.localizedDescription)")
+        }
+    }
+
+    private static func applyBrowserHeaders(to request: inout URLRequest, cookieHeader: String) {
+        request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("https://claude.ai", forHTTPHeaderField: "Origin")
+        request.setValue("https://claude.ai/settings/usage", forHTTPHeaderField: "Referer")
+        request.setValue(
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            forHTTPHeaderField: "User-Agent"
+        )
     }
 
     private enum UsageCallResult {

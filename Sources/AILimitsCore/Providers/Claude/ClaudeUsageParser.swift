@@ -5,7 +5,8 @@ public enum ClaudeUsageParser {
         json: Any,
         rawJSON: String,
         accountLabel: String?,
-        planName: String?
+        planName: String?,
+        sourceLabel: String = "Claude OAuth"
     ) -> UsageSnapshot? {
         guard let root = json as? [String: Any] else { return nil }
 
@@ -41,7 +42,7 @@ public enum ClaudeUsageParser {
             fiveHour: fiveHour,
             weekly: weekly,
             extraWindows: extras,
-            sourceLabel: "Claude OAuth",
+            sourceLabel: sourceLabel,
             rawDebugJSON: rawJSON
         )
     }

@@ -834,4 +834,73 @@ struct AILimitsTests {
             return
         }
     }
+
+    @Test("Claude web cookie normalization handles sessionKey, bare token, and cURL")
+    func testClaudeWebCookieNormalization() {
+        #expect(
+            ClaudeOAuthService.normalizedWebCookieHeader(from: "sk-ant-sid01-abc123")
+                == "sessionKey=sk-ant-sid01-abc123"
+        )
+        #expect(
+            ClaudeOAuthService.normalizedWebCookieHeader(from: "sessionKey=sk-ant-sid01-xyz; __cf_bm=123")
+                == "sessionKey=sk-ant-sid01-xyz; __cf_bm=123"
+        )
+        let curl = """
+        curl 'https://claude.ai/api/organizations/1234/usage' \
+          -H 'accept: */*' \
+          -b 'sessionKey=sk-ant-sid01-curl; anthropic-device-id=dev1'
+        """
+        #expect(
+            ClaudeOAuthService.normalizedWebCookieHeader(from: curl)
+                == "sessionKey=sk-ant-sid01-curl; anthropic-device-id=dev1"
+        )
+        #expect(ClaudeOAuthService.normalizedWebCookieHeader(from: "   ") == nil)
+    }
+
+    @Test("Claude organization selection prefers chat capability")
+    func testClaudeOrganizationSelection() throws {
+        let json = """
+        [
+          {
+            "uuid": "org-api-only",
+            "name": "API Org",
+            "capabilities": ["api"]
+          },
+          {
+            "uuid": "org-chat",
+            "name": "Personal Pro",
+            "capabilities": ["chat", "claude_max"]
+          }
+        ]
+        """
+        let selected = ClaudeOAuthService.parseOrganizationSelection(from: Data(json.utf8))
+        #expect(selected?.uuid == "org-chat")
+        #expect(selected?.name == "Personal Pro")
+    }
+
+    @Test("PKCE state is 43 chars and Claude OAuth URL matches Claude Code authorize params")
+    func testClaudeOAuthAuthorizationURLAndPKCEState() throws {
+        let state = PKCE.generateState()
+        #expect(state.count == 43)
+
+        let url = try #require(
+            ClaudeOAuthService.buildAuthorizationURL(
+                state: state,
+                codeChallenge: "test-challenge_123",
+                redirectURI: "http://localhost:54545/callback"
+            )
+        )
+        let query = try #require(url.query(percentEncoded: false))
+        let abs = url.absoluteString
+        #expect(abs.hasPrefix("https://claude.ai/oauth/authorize?"))
+        #expect(abs.contains("code=true"))
+        #expect(abs.contains("client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e"))
+        #expect(abs.contains("response_type=code"))
+        #expect(abs.contains("redirect_uri=http%3A%2F%2Flocalhost%3A54545%2Fcallback"))
+        #expect(abs.contains("user%3Asessions%3Aclaude_code"))
+        #expect(abs.contains("code_challenge=test-challenge_123"))
+        #expect(abs.contains("code_challenge_method=S256"))
+        #expect(abs.contains("state=\(state)"))
+        #expect(query.contains("user:profile"))
+    }
 }

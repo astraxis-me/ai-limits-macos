@@ -523,7 +523,7 @@ public struct ProviderCardView: View {
         case .geminiAntigravity:
             return "Требуется вход в Antigravity"
         case .claude:
-            return "Требуется вход в Claude"
+            return "Войдите в Claude"
         case .zcode:
             return "Добавьте API-ключ Z.ai"
         default:

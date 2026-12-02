@@ -183,6 +183,96 @@ public enum BrowserCookieReader {
         return .notFound(message: "Куки grok.com не найдены. Убедитесь, что вы вошли на grok.com в браузере.")
     }
 
+    /// Reads claude.ai session cookies ONLY from Keychain-free browsers (Safari, Firefox, Zen).
+    /// Never queries macOS Keychain or Chromium Safe Storage.
+    public static func importClaudeKeychainFreeCookies() -> BrowserCookieImportResult {
+        var lastNeedsFDA: BrowserCookieImportResult?
+
+        let safariResult = importSafariClaudeCookies()
+        switch safariResult {
+        case .success:
+            return safariResult
+        case .needsFullDiskAccess:
+            lastNeedsFDA = safariResult
+        case .notFound, .keychainDenied:
+            break
+        }
+
+        for (folder, name) in [("Firefox", "Firefox"), ("zen", "Zen")] {
+            let res = importMozillaClaudeCookies(folderName: folder, browserName: name)
+            if case .success = res {
+                return res
+            }
+        }
+
+        if let lastNeedsFDA {
+            return lastNeedsFDA
+        }
+        return .notFound(message: "Сессия claude.ai не найдена в Safari, Firefox или Zen.")
+    }
+
+    private static func importSafariClaudeCookies() -> BrowserCookieImportResult {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let paths = [
+            home.appendingPathComponent("Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies"),
+            home.appendingPathComponent("Library/Cookies/Cookies.binarycookies")
+        ]
+
+        var sawPermissionDenied = false
+        for url in paths {
+            guard FileManager.default.fileExists(atPath: url.path) else { continue }
+            do {
+                let data = try Data(contentsOf: url)
+                let cookies = parseBinaryCookiesData(data, domainFilter: "claude.ai")
+                if let header = buildClaudeCookieHeader(from: cookies) {
+                    return .success(cookies: cookies, cookieHeader: header, browserName: "Safari")
+                }
+            } catch let error as NSError {
+                if error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoPermissionError {
+                    sawPermissionDenied = true
+                } else if error.domain == NSPOSIXErrorDomain && (error.code == Int(EPERM) || error.code == Int(EACCES)) {
+                    sawPermissionDenied = true
+                }
+            }
+        }
+
+        if sawPermissionDenied {
+            return .needsFullDiskAccess(browserName: "Safari")
+        }
+        return .notFound(message: "Сессия claude.ai не найдена в Safari.")
+    }
+
+    private static func importMozillaClaudeCookies(folderName: String, browserName: String) -> BrowserCookieImportResult {
+        let profilesDir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/\(folderName)/Profiles")
+        guard let entries = try? FileManager.default.contentsOfDirectory(at: profilesDir, includingPropertiesForKeys: nil) else {
+            return .notFound(message: "Профиль \(browserName) не найден.")
+        }
+
+        for profileURL in entries {
+            let dbURL = profileURL.appendingPathComponent("cookies.sqlite")
+            guard FileManager.default.fileExists(atPath: dbURL.path) else { continue }
+            if let cookies = readMozillaDB(at: dbURL, whereClause: "host LIKE '%claude.ai%'"),
+               let header = buildClaudeCookieHeader(from: cookies) {
+                return .success(cookies: cookies, cookieHeader: header, browserName: browserName)
+            }
+        }
+
+        return .notFound(message: "Сессия claude.ai не найдена в \(browserName).")
+    }
+
+    private static func buildClaudeCookieHeader(from cookies: [HTTPCookie]) -> String? {
+        guard cookies.contains(where: { $0.name == "sessionKey" && !$0.value.isEmpty }) else {
+            return nil
+        }
+        var dedup: [String: String] = [:]
+        for c in cookies where !c.name.isEmpty && !c.value.isEmpty {
+            dedup[c.name] = c.value
+        }
+        let header = dedup.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
+        return header.isEmpty ? nil : header
+    }
+
     private static func importFromSingleBrowser(_ browser: BrowserKind) -> BrowserCookieImportResult {
         switch browser {
         case .auto:
@@ -321,7 +411,10 @@ public enum BrowserCookieReader {
         return .notFound(message: "Сессия grok.com не найдена в \(browserName).")
     }
 
-    private static func readMozillaDB(at dbURL: URL) -> [HTTPCookie]? {
+    private static func readMozillaDB(
+        at dbURL: URL,
+        whereClause: String = "host LIKE '%grok.com%' OR host LIKE '%x.ai%'"
+    ) -> [HTTPCookie]? {
         guard let tempDir = copySQLiteToTemp(dbURL: dbURL) else { return nil }
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
@@ -332,7 +425,7 @@ public enum BrowserCookieReader {
         }
         defer { sqlite3_close(db) }
 
-        let sql = "SELECT host, name, value, path, expiry, isSecure, isHttpOnly FROM moz_cookies WHERE host LIKE '%grok.com%' OR host LIKE '%x.ai%'"
+        let sql = "SELECT host, name, value, path, expiry, isSecure, isHttpOnly FROM moz_cookies WHERE \(whereClause)"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
             return nil

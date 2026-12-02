@@ -546,6 +546,8 @@ private struct ProviderDetailPane: View {
     @State private var geminiAuthSuccess: Bool = false
     @State private var claudeAuthMessage: String?
     @State private var claudeAuthSuccess: Bool = false
+    @State private var claudeCookieInput: String = ""
+    @State private var claudeAdvancedExpanded: Bool = false
     @State private var zcodeKeyInput: String = ""
     @State private var zcodeAuthMessage: String?
     @State private var zcodeAuthSuccess: Bool = false
@@ -624,11 +626,13 @@ private struct ProviderDetailPane: View {
         .onAppear {
             manualCookieInput = manager.configStore.secret(for: provider.id) ?? ""
             customSecretInput = manager.configStore.secret(for: provider.id) ?? ""
+            claudeCookieInput = manager.configStore.secret(for: provider.id) ?? ""
             zcodeKeyInput = manager.configStore.secret(for: provider.id) ?? ""
         }
         .onChange(of: provider.id) { _, newId in
             manualCookieInput = manager.configStore.secret(for: newId) ?? ""
             customSecretInput = manager.configStore.secret(for: newId) ?? ""
+            claudeCookieInput = manager.configStore.secret(for: newId) ?? ""
             zcodeKeyInput = manager.configStore.secret(for: newId) ?? ""
         }
     }
@@ -882,19 +886,27 @@ private struct ProviderDetailPane: View {
     }
 
     private var claudeSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let hasOAuth = manager.hasClaudeOAuthTokens
+        let hasCookie = !(manager.configStore.secret(for: provider.id)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty ?? true)
+        let hasAny = hasOAuth || hasCookie
+
+        return VStack(alignment: .leading, spacing: 12) {
             GlisseCard(cornerRadius: 12, accent: accent) {
                 VStack(alignment: .leading, spacing: 6) {
-                    let hasOAuth = manager.hasClaudeOAuthTokens
                     HStack(spacing: 7) {
-                        Image(systemName: hasOAuth ? "checkmark.circle.fill" : "circle.dashed")
-                            .foregroundStyle(hasOAuth ? GlisseTokens.Status.healthy : .secondary)
+                        Image(systemName: hasAny ? "checkmark.circle.fill" : "circle.dashed")
+                            .foregroundStyle(hasAny ? GlisseTokens.Status.healthy : .secondary)
                         if hasOAuth {
                             let emailSuffix = manager.claudeOAuthEmail.map { " (\($0))" } ?? ""
-                            Text("Claude OAuth подключён\(emailSuffix)")
+                            Text("Claude подключён через OAuth\(emailSuffix)")
+                                .font(.system(size: 12, weight: .medium))
+                        } else if hasCookie {
+                            Text("Claude подключён через Cookie (claude.ai)")
                                 .font(.system(size: 12, weight: .medium))
                         } else {
-                            Text("Claude OAuth не авторизован")
+                            Text("Claude не подключён")
                                 .font(.system(size: 12, weight: .medium))
                         }
                     }
@@ -903,7 +915,7 @@ private struct ProviderDetailPane: View {
                         HStack(spacing: 7) {
                             Image(systemName: "doc.text.fill")
                                 .foregroundStyle(accent)
-                            Text("Найдены credentials Claude Code")
+                            Text("Найдены credentials Claude Code (~/.claude/.credentials.json)")
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
                         }
@@ -933,13 +945,14 @@ private struct ProviderDetailPane: View {
                             }
                         }
                     } label: {
-                        Label("Импортировать из Claude Code", systemImage: "square.and.arrow.down")
+                        Label("Из Claude Code", systemImage: "square.and.arrow.down")
                     }
                     .buttonStyle(.glisse(.glass))
                 }
 
                 Button {
                     Task {
+                        claudeCookieInput = ""
                         await manager.clearClaudeSession()
                         claudeAuthSuccess = true
                         claudeAuthMessage = "Сессия Claude сброшена."
@@ -948,16 +961,81 @@ private struct ProviderDetailPane: View {
                     Text("Выйти")
                 }
                 .buttonStyle(.glisse(.glass))
+                .disabled(!hasAny)
             }
 
             if let claudeAuthMessage {
                 feedbackRow(claudeAuthMessage, success: claudeAuthSuccess)
             }
 
-            Text("Лимиты 5ч и неделя через Claude / Claude Code OAuth (`api/oauth/usage`). Можно войти в браузере или импортировать авторизованный Claude Code.")
+            Text("Нажмите «Войти в браузере» — откроется ваш браузер по умолчанию (работают Passkey / Touch ID / Google), после подтверждения лимиты подхватятся автоматически.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            GlisseDisclosure("Дополнительно", isExpanded: $claudeAdvancedExpanded) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button {
+                        Task {
+                            let feedback = await manager.importClaudeSessionFromKeychainFreeBrowsers()
+                            switch feedback {
+                            case .success(let browserName):
+                                claudeAuthSuccess = true
+                                claudeAuthMessage = "Сессия claude.ai импортирована из \(browserName), лимиты обновлены."
+                            case .needsFullDiskAccess(let browserName):
+                                claudeAuthSuccess = false
+                                claudeAuthMessage = "Для чтения cookies \(browserName) нужен «Полный доступ к диску» в Системных настройках."
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            case .keychainDenied(let browserName):
+                                claudeAuthSuccess = false
+                                claudeAuthMessage = "Доступ к связке ключей для \(browserName) не используется."
+                            case .error(let msg):
+                                claudeAuthSuccess = false
+                                claudeAuthMessage = msg
+                            }
+                        }
+                    } label: {
+                        Label("Импортировать из Safari / Firefox", systemImage: "arrow.down.doc")
+                    }
+                    .buttonStyle(.glisse(.glass))
+
+                    HStack(spacing: 8) {
+                        GlisseSecureInput(
+                            "sessionKey=..., sk-ant-sid... или Copy as cURL",
+                            text: $claudeCookieInput,
+                            systemImage: "key.fill",
+                            accent: accent
+                        )
+
+                        Button {
+                            if let clip = NSPasteboard.general.string(forType: .string) {
+                                claudeCookieInput = clip
+                            }
+                        } label: {
+                            Image(systemName: "doc.on.clipboard")
+                        }
+                        .buttonStyle(.glisse(.glass))
+                        .help("Вставить из буфера обмена")
+                    }
+
+                    Button {
+                        Task {
+                            if let err = await manager.applyClaudeWebCookieInput(claudeCookieInput) {
+                                claudeAuthSuccess = false
+                                claudeAuthMessage = err
+                            } else {
+                                claudeAuthSuccess = true
+                                claudeAuthMessage = "Сессия claude.ai сохранена, лимиты обновлены."
+                            }
+                        }
+                    } label: {
+                        Label("Сохранить Cookie", systemImage: "checkmark.circle.fill")
+                    }
+                    .buttonStyle(.glisse(.glass))
+                }
+            }
         }
     }
 

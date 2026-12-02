@@ -119,7 +119,7 @@ private struct BrowserAuthView: View {
     }
 
     private var usesManualAuthCode: Bool {
-        providerKind == .claude
+        false
     }
 
     private var subtitle: String {
@@ -131,7 +131,7 @@ private struct BrowserAuthView: View {
         case .geminiAntigravity:
             return "Вход через браузер для Antigravity (квоты Gemini Models)."
         case .claude:
-            return "Войдите в Claude.ai, скопируйте код со страницы Anthropic и вставьте его ниже."
+            return "Войдите в Claude.ai и подтвердите доступ — окно закроется автоматически."
         case .zcode:
             return "Для ZCode укажите API-ключ Z.ai / BigModel в настройках провайдера."
         default:

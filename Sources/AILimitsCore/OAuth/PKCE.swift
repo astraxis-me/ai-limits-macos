@@ -12,7 +12,7 @@ public enum PKCE {
     }
 
     public static func generateState() -> String {
-        var bytes = [UInt8](repeating: 0, count: 16)
+        var bytes = [UInt8](repeating: 0, count: 32)
         _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
         return base64URLEncode(Data(bytes))
     }

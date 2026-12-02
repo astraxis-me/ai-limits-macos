@@ -93,7 +93,10 @@ public final class UsageManager: ObservableObject {
         case .geminiAntigravity:
             return AntigravityOAuthService.loadTokens(from: configStore) != nil
         case .claude:
-            return ClaudeOAuthService.loadTokens(from: configStore) != nil
+            if ClaudeOAuthService.loadTokens(from: configStore) != nil {
+                return true
+            }
+            return !(configStore.secret(for: provider.id)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         case .zcode:
             return !(configStore.secret(for: provider.id)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         case .customHTTP:
@@ -359,10 +362,36 @@ public final class UsageManager: ObservableObject {
     public func clearClaudeSession() async {
         invalidateSession(for: "claude")
         recordSecretResult(ClaudeOAuthService.clearTokens(in: configStore))
+        if let err = configStore.setSecret(nil, for: "claude") {
+            recordSecretResult(err)
+        }
         snapshots.removeValue(forKey: "claude")
         configStore.saveCache(snapshots)
         states["claude"] = .needsAuth
         await refreshGrokCookieStatus()
+    }
+
+    public func applyClaudeWebCookieInput(_ rawInput: String) async -> String? {
+        guard let cookie = ClaudeOAuthService.normalizedWebCookieHeader(from: rawInput) else {
+            return "Не удалось распознать Cookie, sessionKey или команду cURL."
+        }
+        invalidateSession(for: "claude")
+        let err = configStore.setSecret(cookie, for: "claude")
+        recordSecretResult(err)
+        if let err {
+            return "Не удалось сохранить Cookie: \(err.localizedDescription)"
+        }
+        await refreshProvider("claude")
+        if case .connected = states["claude"] {
+            return nil
+        }
+        if case .error(let msg) = states["claude"] {
+            return msg
+        }
+        if case .needsAuth = states["claude"] {
+            return "claude.ai отклонил сессию (проверьте sessionKey / Cookie)."
+        }
+        return nil
     }
 
     public func applyZCodeAPIKey(_ rawKey: String, providerId: String = "zcode") async -> String? {
@@ -420,7 +449,7 @@ public final class UsageManager: ObservableObject {
 
     public func importClaudeFromClaudeCode() async -> String? {
         guard let tokens = ClaudeOAuthService.readClaudeCodeCredentials() else {
-            return "Учётные данные Claude Code не найдены (Keychain или ~/.claude/.credentials.json)."
+            return "Учётные данные Claude Code (~/.claude/.credentials.json) не найдены."
         }
         invalidateSession(for: "claude")
         let saveErr = ClaudeOAuthService.saveTokens(tokens, to: configStore)
@@ -437,6 +466,26 @@ public final class UsageManager: ObservableObject {
             return msg
         }
         return "Токен Claude Code импортирован, но Claude требует повторного входа."
+    }
+
+    public func importClaudeSessionFromKeychainFreeBrowsers() async -> BrowserSyncFeedback {
+        let result = await Task.detached(priority: .userInitiated) {
+            BrowserCookieReader.importClaudeKeychainFreeCookies()
+        }.value
+
+        switch result {
+        case .success(_, let cookieHeader, let browserName):
+            if let err = await applyClaudeWebCookieInput(cookieHeader) {
+                return .error("Сессия из \(browserName) найдена, но API вернул: \(err)")
+            }
+            return .success(browserName: browserName)
+        case .needsFullDiskAccess(let browserName):
+            return .needsFullDiskAccess(browserName: browserName)
+        case .keychainDenied(let browserName):
+            return .keychainDenied(browserName: browserName)
+        case .notFound(let msg):
+            return .error(msg)
+        }
     }
 
     public enum BrowserSyncFeedback {
