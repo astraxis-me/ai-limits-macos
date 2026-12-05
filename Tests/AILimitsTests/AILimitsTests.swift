@@ -903,4 +903,244 @@ struct AILimitsTests {
         #expect(abs.contains("state=\(state)"))
         #expect(query.contains("user:profile"))
     }
+
+    @Test("Legacy config.json decodes without new multi-account fields and avoids resurrecting deleted accounts")
+    func testLegacyConfigMigrationAndDeletionSafety() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AILimitsTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+
+        // Legacy config missing `accountLabel`, `accountEmail`, `seededBuiltInKinds`, and missing `zcode`.
+        let legacyJSON = """
+        {
+          "refreshIntervalSeconds": 180,
+          "providers": [
+            {
+              "id": "grok",
+              "name": "Grok",
+              "kind": "grok",
+              "isEnabled": true,
+              "accentHex": "#38BDF8",
+              "symbolName": "bolt.horizontal.circle.fill",
+              "grokAuthMode": "webSession"
+            },
+            {
+              "id": "chatgpt",
+              "name": "ChatGPT / Codex",
+              "kind": "chatgpt",
+              "isEnabled": true,
+              "accentHex": "#10B981",
+              "symbolName": "sparkles"
+            },
+            {
+              "id": "gemini-antigravity",
+              "name": "Gemini / Antigravity",
+              "kind": "geminiAntigravity",
+              "isEnabled": true,
+              "accentHex": "#A855F7",
+              "symbolName": "globe.americas.fill"
+            },
+            {
+              "id": "claude",
+              "name": "Claude",
+              "kind": "claude",
+              "isEnabled": true,
+              "accentHex": "#D97757",
+              "symbolName": "brain.head.profile"
+            }
+          ]
+        }
+        """
+        try Data(legacyJSON.utf8).write(to: tempDir.appendingPathComponent("config.json"))
+
+        let store = ConfigStore(directoryURL: tempDir)
+        var settings = store.loadSettings()
+
+        #expect(settings.refreshIntervalSeconds == 180)
+        #expect(settings.providers.first(where: { $0.id == "grok" })?.accountLabel == nil)
+        #expect(settings.providers.first(where: { $0.id == "grok" })?.accountEmail == nil)
+        #expect(settings.providers.first(where: { $0.id == "gemini-antigravity" })?.name == "Antigravity")
+        // Missing built-in kind (zcode) was seeded once.
+        #expect(settings.providers.contains(where: { $0.kind == .zcode }))
+        #expect(settings.seededBuiltInKinds?.contains(.grok) == true)
+        #expect(settings.seededBuiltInKinds?.contains(.zcode) == true)
+
+        // Deleting legacy "grok" must not resurrect it on next loadSettings().
+        settings.providers.removeAll { $0.id == "grok" }
+        store.saveSettings(settings)
+
+        let reloaded = store.loadSettings()
+        #expect(!reloaded.providers.contains(where: { $0.id == "grok" }))
+        #expect(reloaded.providers.filter { $0.kind == .grok }.isEmpty)
+    }
+
+    @Test("Multiple accounts of the same kind round-trip through ConfigStore with distinct labels")
+    func testMultiAccountRoundTripAndDisplayTitle() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AILimitsTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = ConfigStore(directoryURL: tempDir)
+        let first = ProviderConfig.makeAccount(kind: .geminiAntigravity, accountLabel: "personal@gmail.com", id: "gemini-antigravity")
+        var second = ProviderConfig.makeAccount(kind: .geminiAntigravity, accountLabel: "Work")
+        second.accountEmail = "work@company.com"
+        let third = ProviderConfig.makeAccount(kind: .zcode, accountLabel: "China", zcodeRegion: .china)
+
+        #expect(first.displayTitle == "Antigravity · personal@gmail.com")
+        #expect(second.displayTitle == "Antigravity · Work")
+        #expect(second.id.hasPrefix("gemini-antigravity-"))
+        #expect(third.zcodeRegion == .china)
+
+        let settings = AppSettings(providers: [first, second, third])
+        store.saveSettings(settings)
+
+        let loaded = store.loadSettings()
+        let antigravityAccounts = loaded.providers.filter { $0.kind == .geminiAntigravity }
+        #expect(antigravityAccounts.count == 2)
+        #expect(antigravityAccounts[0].id == "gemini-antigravity")
+        #expect(antigravityAccounts[0].accountLabel == "personal@gmail.com")
+        #expect(antigravityAccounts[1].id == second.id)
+        #expect(antigravityAccounts[1].accountLabel == "Work")
+        #expect(antigravityAccounts[1].accountEmail == "work@company.com")
+        #expect(loaded.providers.first(where: { $0.id == third.id })?.zcodeRegion == .china)
+    }
+
+    @Test("OAuth services derive legacy secret keys for legacy ids and namespaced keys for additional accounts")
+    func testPerAccountSecretKeyDerivationAndIsolation() throws {
+        #expect(GrokOAuthService.secretKey(for: "grok") == "grok-oauth")
+        #expect(GrokOAuthService.secretKey(for: "grok-2") == "grok-oauth.grok-2")
+        #expect(ChatGPTOAuthService.secretKey(for: "chatgpt") == "chatgpt-oauth")
+        #expect(ChatGPTOAuthService.secretKey(for: "chatgpt-work") == "chatgpt-oauth.chatgpt-work")
+        #expect(AntigravityOAuthService.secretKey(for: "gemini-antigravity") == "antigravity-oauth")
+        #expect(AntigravityOAuthService.secretKey(for: "gemini-antigravity-2") == "antigravity-oauth.gemini-antigravity-2")
+        #expect(ClaudeOAuthService.secretKey(for: "claude") == "claude-oauth")
+        #expect(ClaudeOAuthService.secretKey(for: "claude-team") == "claude-oauth.claude-team")
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AILimitsTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let store = ConfigStore(directoryURL: tempDir)
+
+        let gptA = ChatGPTOAuthTokens(accessToken: "tok-a", refreshToken: "ref-a", accountId: "acc-a", email: "a@gpt.test")
+        let gptB = ChatGPTOAuthTokens(accessToken: "tok-b", refreshToken: "ref-b", accountId: "acc-b", email: "b@gpt.test")
+        ChatGPTOAuthService.saveTokens(gptA, to: store, providerId: "chatgpt")
+        ChatGPTOAuthService.saveTokens(gptB, to: store, providerId: "chatgpt-work")
+
+        #expect(ChatGPTOAuthService.loadTokens(from: store, providerId: "chatgpt")?.accessToken == "tok-a")
+        #expect(ChatGPTOAuthService.loadTokens(from: store, providerId: "chatgpt-work")?.accessToken == "tok-b")
+
+        let antA = AntigravityOAuthTokens(accessToken: "ag-a", refreshToken: "ag-ref-a", email: "a@gmail.com")
+        let antB = AntigravityOAuthTokens(accessToken: "ag-b", refreshToken: "ag-ref-b", email: "b@gmail.com")
+        AntigravityOAuthService.saveTokens(antA, to: store, providerId: "gemini-antigravity")
+        AntigravityOAuthService.saveTokens(antB, to: store, providerId: "gemini-antigravity-work")
+
+        #expect(AntigravityOAuthService.loadTokens(from: store, providerId: "gemini-antigravity")?.email == "a@gmail.com")
+        #expect(AntigravityOAuthService.loadTokens(from: store, providerId: "gemini-antigravity-work")?.email == "b@gmail.com")
+
+        // Deleting/clearing account B secrets removes both OAuth and manual secret for B without touching A.
+        store.setSecret("manual-cookie-a", for: "claude")
+        store.setSecret("manual-cookie-b", for: "claude-work")
+        ClaudeOAuthService.saveTokens(ClaudeOAuthTokens(accessToken: "cl-a"), to: store, providerId: "claude")
+        ClaudeOAuthService.saveTokens(ClaudeOAuthTokens(accessToken: "cl-b"), to: store, providerId: "claude-work")
+
+        store.clearAllSecrets(for: "claude-work", kind: .claude)
+
+        #expect(store.secret(for: "claude-work") == nil)
+        #expect(ClaudeOAuthService.loadTokens(from: store, providerId: "claude-work") == nil)
+        #expect(store.secret(for: "claude") == "manual-cookie-a")
+        #expect(ClaudeOAuthService.loadTokens(from: store, providerId: "claude")?.accessToken == "cl-a")
+    }
+
+    @Test("Parsers stamp passed non-legacy providerId onto UsageSnapshot and surface ChatGPT credits")
+    func testParsersPreserveProviderIdAndChatGPTCredits() throws {
+        let agJSON: [String: Any] = [
+            "response": [
+                "groups": [[
+                    "displayName": "Gemini Models",
+                    "buckets": [[
+                        "bucketId": "gemini-5h",
+                        "displayName": "Five Hour Limit",
+                        "window": "5h",
+                        "remainingFraction": 0.75
+                    ]]
+                ]]
+            ]
+        ]
+        let agSnap = try #require(
+            AntigravityQuotaParser.parse(json: agJSON, rawJSON: "{}", email: "u@work.com", providerId: "gemini-antigravity-2")
+        )
+        #expect(agSnap.providerId == "gemini-antigravity-2")
+
+        let gptJSON: [String: Any] = [
+            "plan_type": "pro",
+            "email": "u@openai.test",
+            "rate_limit": [
+                "primary_window": ["used_percent": 20, "limit_window_seconds": 18000],
+                "custom_window": ["used_percent": 35, "limit_window_seconds": 3600]
+            ],
+            "credits": [
+                "has_credits": true,
+                "unlimited": false,
+                "balance": 14.5
+            ]
+        ]
+        let gptSnap = try #require(
+            ChatGPTUsageParser.parseWhamUsage(json: gptJSON, rawJSON: "{}", accountFallback: nil, providerId: "chatgpt-2")
+        )
+        #expect(gptSnap.providerId == "chatgpt-2")
+        #expect(gptSnap.extraWindows.contains(where: { $0.id == "wham-credits" && $0.limitValue == 14.5 }))
+        #expect(gptSnap.extraWindows.contains(where: { $0.id == "wham-custom_window" }))
+
+        let claudeJSON: [String: Any] = [
+            "five_hour": ["utilization": 12.0]
+        ]
+        let claudeSnap = try #require(
+            ClaudeUsageParser.parseOAuthUsage(
+                json: claudeJSON,
+                rawJSON: "{}",
+                accountLabel: "u@claude.test",
+                planName: "Max",
+                providerId: "claude-2"
+            )
+        )
+        #expect(claudeSnap.providerId == "claude-2")
+
+        let grokACPJSON: [String: Any] = [
+            "config": [
+                "currentPeriod": ["type": "USAGE_PERIOD_TYPE_WEEKLY"],
+                "creditUsagePercent": 18.0
+            ]
+        ]
+        let grokSnap = try #require(
+            GrokParsers.parseACPBillingPayload(jsonObject: grokACPJSON, rawJSON: "{}", providerId: "grok-2")
+        )
+        #expect(grokSnap.providerId == "grok-2")
+
+        let grokWebSnap = try #require(
+            GrokParsers.parseGrokWebResponses(
+                rateLimitPayloads: [("DEFAULT grok-3", ["remainingQueries": 50, "totalQueries": 100, "windowSizeSeconds": 7200])],
+                rawCombinedJSON: "{}",
+                providerId: "grok-3"
+            )
+        )
+        #expect(grokWebSnap.providerId == "grok-3")
+    }
+
+    @Test("Antigravity OAuth URL uses select_account consent and GrokWebFetcher isolates non-legacy data stores")
+    func testAccountChooserPromptAndWebKitStoreIdentifiers() throws {
+        let url = try #require(
+            AntigravityOAuthService.buildAuthorizationURL(state: "st", codeChallenge: "ch")
+        )
+        let comps = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        let query = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        #expect(query["prompt"] == "select_account consent")
+
+        #expect(GrokWebFetcher.websiteDataStoreIdentifier(for: "grok") == nil)
+        let idA = try #require(GrokWebFetcher.websiteDataStoreIdentifier(for: "grok-acc-1"))
+        let idA2 = try #require(GrokWebFetcher.websiteDataStoreIdentifier(for: "grok-acc-1"))
+        let idB = try #require(GrokWebFetcher.websiteDataStoreIdentifier(for: "grok-acc-2"))
+        #expect(idA == idA2)
+        #expect(idA != idB)
+    }
 }
