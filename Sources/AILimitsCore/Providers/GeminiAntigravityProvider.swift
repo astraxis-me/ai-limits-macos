@@ -10,6 +10,6 @@ public struct GeminiAntigravityProvider: UsageProvider {
     }
 
     public func fetchUsage() async -> UsageFetchResult {
-        await AntigravityOAuthService.fetchUsage(configStore: configStore)
+        await AntigravityOAuthService.fetchUsage(configStore: configStore, providerId: config.id)
     }
 }

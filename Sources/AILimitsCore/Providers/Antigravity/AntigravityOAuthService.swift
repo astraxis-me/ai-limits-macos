@@ -36,7 +36,12 @@ public enum AntigravityOAuthService {
         "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
     public static let loadCodeAssistEndpoint =
         "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
+    public static let legacyProviderId = "gemini-antigravity"
     public static let secretKey = "antigravity-oauth"
+
+    public static func secretKey(for providerId: String) -> String {
+        providerId == legacyProviderId ? secretKey : "\(secretKey).\(providerId)"
+    }
 
     public static let scopes = [
         "openid",
@@ -68,7 +73,7 @@ public enum AntigravityOAuthService {
             URLQueryItem(name: "code_challenge", value: codeChallenge),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "access_type", value: "offline"),
-            URLQueryItem(name: "prompt", value: "consent"),
+            URLQueryItem(name: "prompt", value: "select_account consent"),
         ]
         return comps.url
     }
@@ -77,8 +82,8 @@ public enum AntigravityOAuthService {
         LoopbackOAuthServer.parseCallbackRequestTarget(rawHTTPRequest, pathPrefix: callbackPath)
     }
 
-    public static func loadTokens(from configStore: ConfigStore) -> AntigravityOAuthTokens? {
-        guard let raw = configStore.secret(for: secretKey),
+    public static func loadTokens(from configStore: ConfigStore, providerId: String = legacyProviderId) -> AntigravityOAuthTokens? {
+        guard let raw = configStore.secret(for: secretKey(for: providerId)),
               let data = raw.data(using: .utf8) else {
             return nil
         }
@@ -88,19 +93,19 @@ public enum AntigravityOAuthService {
     }
 
     @discardableResult
-    public static func saveTokens(_ tokens: AntigravityOAuthTokens, to configStore: ConfigStore) -> Error? {
+    public static func saveTokens(_ tokens: AntigravityOAuthTokens, to configStore: ConfigStore, providerId: String = legacyProviderId) -> Error? {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(tokens),
            let str = String(data: data, encoding: .utf8) {
-            return configStore.setSecret(str, for: secretKey)
+            return configStore.setSecret(str, for: secretKey(for: providerId))
         }
         return nil
     }
 
     @discardableResult
-    public static func clearTokens(in configStore: ConfigStore) -> Error? {
-        configStore.setSecret(nil, for: secretKey)
+    public static func clearTokens(in configStore: ConfigStore, providerId: String = legacyProviderId) -> Error? {
+        configStore.setSecret(nil, for: secretKey(for: providerId))
     }
 
     public static func decodeEmailFromJWT(_ jwt: String?) -> String? {
@@ -122,6 +127,7 @@ public enum AntigravityOAuthService {
 
     public static func startBrowserLogin(
         configStore: ConfigStore,
+        providerId: String = legacyProviderId,
         session: GrokOAuthSession? = nil,
         onOpenURL: @escaping @Sendable (URL) -> Void,
         onStatus: @escaping @Sendable (String) -> Void
@@ -207,7 +213,7 @@ public enum AntigravityOAuthService {
             onStatus("Обмен кода на токен...")
             let exchangeResult = await exchangeCodeForTokens(code: code, codeVerifier: pkce.verifier)
             if case .success(let tokens) = exchangeResult {
-                saveTokens(tokens, to: configStore)
+                saveTokens(tokens, to: configStore, providerId: providerId)
             }
             return exchangeResult
         }
@@ -225,7 +231,11 @@ public enum AntigravityOAuthService {
         return await performTokenRequest(params: params, fallbackRefreshToken: nil, fallbackEmail: nil, fallbackProjectId: nil)
     }
 
-    public static func refreshTokens(_ tokens: AntigravityOAuthTokens, configStore: ConfigStore) async -> AntigravityOAuthTokens? {
+    public static func refreshTokens(
+        _ tokens: AntigravityOAuthTokens,
+        configStore: ConfigStore,
+        providerId: String = legacyProviderId
+    ) async -> AntigravityOAuthTokens? {
         guard let refreshToken = tokens.refreshToken, !refreshToken.isEmpty else { return nil }
         let params: [(String, String)] = [
             ("grant_type", "refresh_token"),
@@ -240,10 +250,10 @@ public enum AntigravityOAuthService {
             fallbackProjectId: tokens.projectId
         )
         if case .success(let updated) = res {
-            guard loadTokens(from: configStore)?.refreshToken == tokens.refreshToken else {
+            guard loadTokens(from: configStore, providerId: providerId)?.refreshToken == tokens.refreshToken else {
                 return nil
             }
-            saveTokens(updated, to: configStore)
+            saveTokens(updated, to: configStore, providerId: providerId)
             return updated
         }
         return nil
@@ -299,13 +309,13 @@ public enum AntigravityOAuthService {
         }
     }
 
-    public static func fetchUsage(configStore: ConfigStore) async -> UsageFetchResult {
-        guard var tokens = loadTokens(from: configStore) else {
+    public static func fetchUsage(configStore: ConfigStore, providerId: String = legacyProviderId) async -> UsageFetchResult {
+        guard var tokens = loadTokens(from: configStore, providerId: providerId) else {
             return .needsAuth(reason: "Войдите в Google / Antigravity через браузер")
         }
 
         if let exp = tokens.expiresAt, exp.timeIntervalSinceNow < 60 {
-            if let refreshed = await refreshTokens(tokens, configStore: configStore) {
+            if let refreshed = await refreshTokens(tokens, configStore: configStore, providerId: providerId) {
                 tokens = refreshed
             } else {
                 return .needsAuth(reason: "Сессия Antigravity истекла — войдите снова")
@@ -323,14 +333,14 @@ public enum AntigravityOAuthService {
                 email: tokens.email,
                 projectId: resolvedProject
             )
-            if loadTokens(from: configStore)?.accessToken == tokens.accessToken {
-                saveTokens(tokens, to: configStore)
+            if loadTokens(from: configStore, providerId: providerId)?.accessToken == tokens.accessToken {
+                saveTokens(tokens, to: configStore, providerId: providerId)
             }
         }
 
         var quotaResult = await fetchQuotaSummary(accessToken: accessToken, projectId: projectId)
         if case .needsAuth = quotaResult,
-           let refreshed = await refreshTokens(tokens, configStore: configStore) {
+           let refreshed = await refreshTokens(tokens, configStore: configStore, providerId: providerId) {
             tokens = refreshed
             let retryResolved = await resolveProjectId(accessToken: refreshed.accessToken, stored: refreshed.projectId)
             let retryProject = retryResolved.projectId ?? refreshed.projectId
@@ -341,7 +351,13 @@ public enum AntigravityOAuthService {
         case .success(let rawJSON, let json, let plan):
             // Only show a plan badge when the API actually returns a subscription/tier.
             let effectivePlan = plan ?? resolved.plan
-            if let snap = AntigravityQuotaParser.parse(json: json, rawJSON: rawJSON, email: tokens.email, planName: effectivePlan) {
+            if let snap = AntigravityQuotaParser.parse(
+                json: json,
+                rawJSON: rawJSON,
+                email: tokens.email,
+                planName: effectivePlan,
+                providerId: providerId
+            ) {
                 return .success(snap)
             }
             return .failure("Не удалось разобрать квоты Antigravity", rawDebug: rawJSON)

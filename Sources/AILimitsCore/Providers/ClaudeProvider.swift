@@ -10,6 +10,6 @@ public struct ClaudeProvider: UsageProvider {
     }
 
     public func fetchUsage() async -> UsageFetchResult {
-        await ClaudeOAuthService.fetchUsage(configStore: configStore)
+        await ClaudeOAuthService.fetchUsage(configStore: configStore, providerId: config.id)
     }
 }

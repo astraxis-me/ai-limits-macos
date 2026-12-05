@@ -10,7 +10,7 @@ public struct BrowserAuthLoginResult: Sendable, Equatable {
 
 public enum ProviderBrowserAuth {
   public static func start(
-    providerId _: String,
+    providerId: String,
     kind: ProviderKind,
     configStore: ConfigStore,
     session: GrokOAuthSession?,
@@ -22,6 +22,7 @@ public enum ProviderBrowserAuth {
       let loginSession = session ?? GrokOAuthSession()
       let result = await GrokOAuthService.startBrowserLogin(
         configStore: configStore,
+        providerId: providerId,
         session: loginSession,
         onOpenURL: onOpenURL,
         onStatus: onStatus
@@ -36,6 +37,7 @@ public enum ProviderBrowserAuth {
       let loginSession = session ?? GrokOAuthSession()
       let result = await ChatGPTOAuthService.startBrowserLogin(
         configStore: configStore,
+        providerId: providerId,
         session: loginSession,
         onOpenURL: onOpenURL,
         onStatus: onStatus
@@ -50,6 +52,7 @@ public enum ProviderBrowserAuth {
       let loginSession = session ?? GrokOAuthSession()
       let result = await AntigravityOAuthService.startBrowserLogin(
         configStore: configStore,
+        providerId: providerId,
         session: loginSession,
         onOpenURL: onOpenURL,
         onStatus: onStatus
@@ -64,6 +67,7 @@ public enum ProviderBrowserAuth {
       let loginSession = session ?? GrokOAuthSession()
       let result = await ClaudeOAuthService.startBrowserLogin(
         configStore: configStore,
+        providerId: providerId,
         session: loginSession,
         onOpenURL: onOpenURL,
         onStatus: onStatus

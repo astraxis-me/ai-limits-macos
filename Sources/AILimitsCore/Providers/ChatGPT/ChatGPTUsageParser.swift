@@ -1,7 +1,12 @@
 import Foundation
 
 public enum ChatGPTUsageParser {
-    public static func parseWhamUsage(json: Any, rawJSON: String, accountFallback: String?) -> UsageSnapshot? {
+    public static func parseWhamUsage(
+        json: Any,
+        rawJSON: String,
+        accountFallback: String?,
+        providerId: String = ChatGPTOAuthService.legacyProviderId
+    ) -> UsageSnapshot? {
         guard let root = json as? [String: Any] else { return nil }
 
         let email = root["email"] as? String
@@ -10,9 +15,10 @@ public enum ChatGPTUsageParser {
 
         var fiveHour: LimitWindow?
         var weekly: LimitWindow?
+        var extraWindows: [LimitWindow] = []
 
         if let rateLimit = root["rate_limit"] as? [String: Any] {
-            for (slot, value) in rateLimit {
+            for (slot, value) in rateLimit.sorted(by: { $0.key < $1.key }) {
                 guard let dict = value as? [String: Any],
                       let window = parseRateLimitWindow(dict, slotKey: slot) else {
                     continue
@@ -23,19 +29,37 @@ public enum ChatGPTUsageParser {
                 case .weekly where weekly == nil:
                     weekly = window
                 default:
-                    break
+                    extraWindows.append(window)
                 }
             }
         }
 
-        guard fiveHour != nil || weekly != nil else { return nil }
+        if let credits = root["credits"] as? [String: Any],
+           (credits["has_credits"] as? Bool) == true,
+           (credits["unlimited"] as? Bool) != true,
+           let balance = Formatting.parseDouble(credits["balance"]) {
+            extraWindows.append(
+                LimitWindow(
+                    id: "wham-credits",
+                    title: "Кредиты",
+                    kind: .custom("Кредиты"),
+                    usedPercent: balance > 0 ? 0 : 100,
+                    usedValue: nil,
+                    limitValue: balance,
+                    unit: "$"
+                )
+            )
+        }
+
+        guard fiveHour != nil || weekly != nil || !extraWindows.isEmpty else { return nil }
 
         return UsageSnapshot(
-            providerId: "chatgpt",
+            providerId: providerId,
             accountLabel: accountLabel,
             planName: planName,
             fiveHour: fiveHour,
             weekly: weekly,
+            extraWindows: extraWindows,
             sourceLabel: "ChatGPT OAuth",
             rawDebugJSON: rawJSON
         )

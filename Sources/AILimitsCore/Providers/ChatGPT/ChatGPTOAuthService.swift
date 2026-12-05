@@ -33,8 +33,13 @@ public enum ChatGPTOAuthService {
     public static let tokenEndpoint = "https://auth.openai.com/oauth/token"
     public static let scope = "openid profile email offline_access api.connectors.read api.connectors.invoke"
     public static let usageURL = "https://chatgpt.com/backend-api/wham/usage"
+    public static let legacyProviderId = "chatgpt"
     public static let secretKey = "chatgpt-oauth"
     private static let openAIAuthClaim = "https://api.openai.com/auth"
+
+    public static func secretKey(for providerId: String) -> String {
+        providerId == legacyProviderId ? secretKey : "\(secretKey).\(providerId)"
+    }
 
     public static func redirectURI(forPort port: UInt16) -> String {
         "http://127.0.0.1:\(port)\(callbackPath)"
@@ -61,8 +66,8 @@ public enum ChatGPTOAuthService {
         LoopbackOAuthServer.parseCallbackRequestTarget(rawHTTPRequest, pathPrefix: callbackPath)
     }
 
-    public static func loadTokens(from configStore: ConfigStore) -> ChatGPTOAuthTokens? {
-        guard let raw = configStore.secret(for: secretKey),
+    public static func loadTokens(from configStore: ConfigStore, providerId: String = legacyProviderId) -> ChatGPTOAuthTokens? {
+        guard let raw = configStore.secret(for: secretKey(for: providerId)),
               let data = raw.data(using: .utf8) else {
             return nil
         }
@@ -72,19 +77,19 @@ public enum ChatGPTOAuthService {
     }
 
     @discardableResult
-    public static func saveTokens(_ tokens: ChatGPTOAuthTokens, to configStore: ConfigStore) -> Error? {
+    public static func saveTokens(_ tokens: ChatGPTOAuthTokens, to configStore: ConfigStore, providerId: String = legacyProviderId) -> Error? {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(tokens),
            let str = String(data: data, encoding: .utf8) {
-            return configStore.setSecret(str, for: secretKey)
+            return configStore.setSecret(str, for: secretKey(for: providerId))
         }
         return nil
     }
 
     @discardableResult
-    public static func clearTokens(in configStore: ConfigStore) -> Error? {
-        configStore.setSecret(nil, for: secretKey)
+    public static func clearTokens(in configStore: ConfigStore, providerId: String = legacyProviderId) -> Error? {
+        configStore.setSecret(nil, for: secretKey(for: providerId))
     }
 
     /// Deprecated automatic import hook kept as a no-op; use `importFromCodexCLI(configStore:)` explicitly.
@@ -120,9 +125,9 @@ public enum ChatGPTOAuthService {
     }
 
     @discardableResult
-    public static func importFromCodexCLI(configStore: ConfigStore) -> Bool {
+    public static func importFromCodexCLI(configStore: ConfigStore, providerId: String = legacyProviderId) -> Bool {
         guard let tokens = readCodexCLICredentials() else { return false }
-        return saveTokens(tokens, to: configStore) == nil
+        return saveTokens(tokens, to: configStore, providerId: providerId) == nil
     }
 
     public static func decodeJWTPayload(_ jwt: String?) -> [String: Any]? {
@@ -164,6 +169,7 @@ public enum ChatGPTOAuthService {
 
     public static func startBrowserLogin(
         configStore: ConfigStore,
+        providerId: String = legacyProviderId,
         session: GrokOAuthSession? = nil,
         onOpenURL: @escaping @Sendable (URL) -> Void,
         onStatus: @escaping @Sendable (String) -> Void
@@ -268,7 +274,7 @@ public enum ChatGPTOAuthService {
                     redirectURI: redirect
                 )
                 if case .success(let tokens) = exchangeResult {
-                    saveTokens(tokens, to: configStore)
+                    saveTokens(tokens, to: configStore, providerId: providerId)
                 }
                 return exchangeResult
             }
@@ -297,7 +303,11 @@ public enum ChatGPTOAuthService {
         return await performTokenRequest(params: params, fallbackRefreshToken: nil, fallbackAccountId: nil, fallbackEmail: nil)
     }
 
-    public static func refreshTokens(_ tokens: ChatGPTOAuthTokens, configStore: ConfigStore) async -> ChatGPTOAuthTokens? {
+    public static func refreshTokens(
+        _ tokens: ChatGPTOAuthTokens,
+        configStore: ConfigStore,
+        providerId: String = legacyProviderId
+    ) async -> ChatGPTOAuthTokens? {
         guard let refreshToken = tokens.refreshToken, !refreshToken.isEmpty else {
             return nil
         }
@@ -313,10 +323,10 @@ public enum ChatGPTOAuthService {
             fallbackEmail: tokens.email
         )
         if case .success(let updated) = res {
-            guard loadTokens(from: configStore)?.refreshToken == tokens.refreshToken else {
+            guard loadTokens(from: configStore, providerId: providerId)?.refreshToken == tokens.refreshToken else {
                 return nil
             }
-            saveTokens(updated, to: configStore)
+            saveTokens(updated, to: configStore, providerId: providerId)
             return updated
         }
         return nil
@@ -391,22 +401,22 @@ public enum ChatGPTOAuthService {
         }.joined(separator: "&")
     }
 
-    public static func fetchUsage(configStore: ConfigStore) async -> UsageFetchResult {
-        guard var tokens = loadTokens(from: configStore) else {
+    public static func fetchUsage(configStore: ConfigStore, providerId: String = legacyProviderId) async -> UsageFetchResult {
+        guard var tokens = loadTokens(from: configStore, providerId: providerId) else {
             return .needsAuth(reason: "Войдите в ChatGPT через браузер (OAuth)")
         }
 
         if let expiresAt = tokens.expiresAt, expiresAt.timeIntervalSinceNow < 60 {
-            if let refreshed = await refreshTokens(tokens, configStore: configStore) {
+            if let refreshed = await refreshTokens(tokens, configStore: configStore, providerId: providerId) {
                 tokens = refreshed
             }
         }
 
-        let firstAttempt = await performWhamUsageRequest(tokens: tokens)
+        let firstAttempt = await performWhamUsageRequest(tokens: tokens, providerId: providerId)
         switch firstAttempt {
         case .unauthorized:
-            if let refreshed = await refreshTokens(tokens, configStore: configStore) {
-                let retry = await performWhamUsageRequest(tokens: refreshed)
+            if let refreshed = await refreshTokens(tokens, configStore: configStore, providerId: providerId) {
+                let retry = await performWhamUsageRequest(tokens: refreshed, providerId: providerId)
                 switch retry {
                 case .success(let snapshot):
                     return .success(snapshot)
@@ -438,7 +448,7 @@ public enum ChatGPTOAuthService {
         case failure(String, rawDebug: String?)
     }
 
-    private static func performWhamUsageRequest(tokens: ChatGPTOAuthTokens) async -> WhamCallResult {
+    private static func performWhamUsageRequest(tokens: ChatGPTOAuthTokens, providerId: String) async -> WhamCallResult {
         guard let accountId = tokens.accountId, !accountId.isEmpty else {
             return .missingAccountId
         }
@@ -471,7 +481,8 @@ public enum ChatGPTOAuthService {
             if let snapshot = ChatGPTUsageParser.parseWhamUsage(
                 json: json,
                 rawJSON: rawText,
-                accountFallback: accountFallback
+                accountFallback: accountFallback,
+                providerId: providerId
             ) {
                 return .success(snapshot)
             }

@@ -6,7 +6,8 @@ public enum ClaudeUsageParser {
         rawJSON: String,
         accountLabel: String?,
         planName: String?,
-        sourceLabel: String = "Claude OAuth"
+        sourceLabel: String = "Claude OAuth",
+        providerId: String = ClaudeOAuthService.legacyProviderId
     ) -> UsageSnapshot? {
         guard let root = json as? [String: Any] else { return nil }
 
@@ -23,6 +24,15 @@ public enum ClaudeUsageParser {
         ) {
             extras.append(sonnet)
         }
+        if let opus = parseBucket(
+            root["seven_day_opus"],
+            id: "claude-7d-opus",
+            title: "Неделя · Opus",
+            kind: .custom("opus-week"),
+            windowSeconds: 7 * 86_400
+        ) {
+            extras.append(opus)
+        }
         if let extra = parseBucket(
             root["extra_usage"],
             id: "claude-extra",
@@ -36,7 +46,7 @@ public enum ClaudeUsageParser {
         guard fiveHour != nil || weekly != nil || !extras.isEmpty else { return nil }
 
         return UsageSnapshot(
-            providerId: "claude",
+            providerId: providerId,
             accountLabel: accountLabel,
             planName: planName,
             fiveHour: fiveHour,
@@ -56,14 +66,24 @@ public enum ClaudeUsageParser {
     ) -> LimitWindow? {
         guard let dict = value as? [String: Any] else { return nil }
         if (dict["is_enabled"] as? Bool) == false { return nil }
-        guard let utilization = Formatting.parseDouble(dict["utilization"]) else { return nil }
-        let usedPercent = max(0, min(100, utilization))
+        let usedCredits = Formatting.parseDouble(dict["used_credits"])
+        let monthlyLimit = Formatting.parseDouble(dict["monthly_limit"])
+        let usedPercent: Double
+        if let utilization = Formatting.parseDouble(dict["utilization"]) {
+            usedPercent = max(0, min(100, utilization))
+        } else if let usedCredits, let monthlyLimit, monthlyLimit > 0 {
+            usedPercent = max(0, min(100, (usedCredits / monthlyLimit) * 100.0))
+        } else {
+            return nil
+        }
         let resetsAt = Formatting.parseFlexibleDate(dict["resets_at"] ?? dict["resetsAt"])
         return LimitWindow(
             id: id,
             title: title,
             kind: kind,
             usedPercent: usedPercent,
+            usedValue: usedCredits,
+            limitValue: monthlyLimit,
             resetsAt: resetsAt,
             windowSeconds: windowSeconds
         )

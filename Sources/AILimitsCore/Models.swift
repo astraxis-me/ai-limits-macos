@@ -91,6 +91,77 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable {
     case customHTTP
     case customScript
 
+    public static var builtInCases: [ProviderKind] {
+        [.grok, .chatgpt, .geminiAntigravity, .claude, .zcode]
+    }
+
+    public var isBuiltIn: Bool {
+        switch self {
+        case .grok, .chatgpt, .geminiAntigravity, .claude, .zcode:
+            return true
+        case .customHTTP, .customScript:
+            return false
+        }
+    }
+
+    public var legacyId: String? {
+        switch self {
+        case .grok: return "grok"
+        case .chatgpt: return "chatgpt"
+        case .geminiAntigravity: return "gemini-antigravity"
+        case .claude: return "claude"
+        case .zcode: return "zcode"
+        case .customHTTP, .customScript: return nil
+        }
+    }
+
+    public var idPrefix: String {
+        switch self {
+        case .grok: return "grok"
+        case .chatgpt: return "chatgpt"
+        case .geminiAntigravity: return "gemini-antigravity"
+        case .claude: return "claude"
+        case .zcode: return "zcode"
+        case .customHTTP: return "custom-http"
+        case .customScript: return "custom-script"
+        }
+    }
+
+    public var defaultName: String {
+        switch self {
+        case .grok: return "Grok"
+        case .chatgpt: return "ChatGPT / Codex"
+        case .geminiAntigravity: return "Antigravity"
+        case .claude: return "Claude"
+        case .zcode: return "ZCode"
+        case .customHTTP: return "HTTP API"
+        case .customScript: return "Скрипт"
+        }
+    }
+
+    public var defaultAccentHex: String {
+        switch self {
+        case .grok: return "#38BDF8"
+        case .chatgpt: return "#10B981"
+        case .geminiAntigravity: return "#A855F7"
+        case .claude: return "#D97757"
+        case .zcode: return "#6366F1"
+        case .customHTTP, .customScript: return "#F59E0B"
+        }
+    }
+
+    public var defaultSymbolName: String {
+        switch self {
+        case .grok: return "bolt.horizontal.circle.fill"
+        case .chatgpt: return "sparkles"
+        case .geminiAntigravity: return "globe.americas.fill"
+        case .claude: return "brain.head.profile"
+        case .zcode: return "z.square.fill"
+        case .customHTTP: return "network"
+        case .customScript: return "terminal.fill"
+        }
+    }
+
     public var displayTypeName: String {
         switch self {
         case .grok: return "Grok (xAI)"
@@ -204,6 +275,8 @@ public struct ProviderConfig: Codable, Identifiable, Equatable, Sendable {
     public var preferredBrowser: String?
     public var customHTTP: CustomHTTPConfig?
     public var customScript: CustomScriptConfig?
+    public var accountLabel: String?
+    public var accountEmail: String?
 
     public init(
         id: String,
@@ -216,7 +289,9 @@ public struct ProviderConfig: Codable, Identifiable, Equatable, Sendable {
         zcodeRegion: ZCodeRegion? = nil,
         preferredBrowser: String? = nil,
         customHTTP: CustomHTTPConfig? = nil,
-        customScript: CustomScriptConfig? = nil
+        customScript: CustomScriptConfig? = nil,
+        accountLabel: String? = nil,
+        accountEmail: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -229,6 +304,72 @@ public struct ProviderConfig: Codable, Identifiable, Equatable, Sendable {
         self.preferredBrowser = preferredBrowser
         self.customHTTP = customHTTP
         self.customScript = customScript
+        self.accountLabel = accountLabel
+        self.accountEmail = accountEmail
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, kind, isEnabled, accentHex, symbolName
+        case grokAuthMode, zcodeRegion, preferredBrowser
+        case customHTTP, customScript
+        case accountLabel, accountEmail
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        kind = try c.decode(ProviderKind.self, forKey: .kind)
+        isEnabled = try c.decode(Bool.self, forKey: .isEnabled)
+        accentHex = try c.decode(String.self, forKey: .accentHex)
+        symbolName = try c.decode(String.self, forKey: .symbolName)
+        grokAuthMode = try c.decodeIfPresent(GrokAuthMode.self, forKey: .grokAuthMode)
+        zcodeRegion = try c.decodeIfPresent(ZCodeRegion.self, forKey: .zcodeRegion)
+        preferredBrowser = try c.decodeIfPresent(String.self, forKey: .preferredBrowser)
+        customHTTP = try c.decodeIfPresent(CustomHTTPConfig.self, forKey: .customHTTP)
+        customScript = try c.decodeIfPresent(CustomScriptConfig.self, forKey: .customScript)
+        accountLabel = try c.decodeIfPresent(String.self, forKey: .accountLabel)
+        accountEmail = try c.decodeIfPresent(String.self, forKey: .accountEmail)
+    }
+
+    public var resolvedAccountLabel: String? {
+        if let label = accountLabel?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
+            return label
+        }
+        if let email = accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines), !email.isEmpty {
+            return email
+        }
+        return nil
+    }
+
+    public var displayTitle: String {
+        if let label = resolvedAccountLabel {
+            return "\(name) · \(label)"
+        }
+        return name
+    }
+
+    public static func makeAccount(
+        kind: ProviderKind,
+        accountLabel: String? = nil,
+        name: String? = nil,
+        id: String? = nil,
+        isEnabled: Bool = true,
+        zcodeRegion: ZCodeRegion? = nil
+    ) -> ProviderConfig {
+        let trimmedLabel = accountLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedLabel = (trimmedLabel?.isEmpty == false) ? trimmedLabel : nil
+        return ProviderConfig(
+            id: id ?? "\(kind.idPrefix)-\(UUID().uuidString.lowercased())",
+            name: name ?? kind.defaultName,
+            kind: kind,
+            isEnabled: isEnabled,
+            accentHex: kind.defaultAccentHex,
+            symbolName: kind.defaultSymbolName,
+            grokAuthMode: kind == .grok ? .webSession : nil,
+            zcodeRegion: kind == .zcode ? (zcodeRegion ?? .global) : nil,
+            accountLabel: normalizedLabel
+        )
     }
 
     public static func defaultProviders() -> [ProviderConfig] {
@@ -413,6 +554,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var widgetOriginX: Double?
     public var widgetOriginY: Double?
     public var providers: [ProviderConfig]
+    /// Built-in kinds already seeded once so deleted legacy accounts are not resurrected on restart.
+    public var seededBuiltInKinds: [ProviderKind]?
 
     public init(
         refreshIntervalSeconds: Int = 300,
@@ -426,7 +569,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         menuBarMetric: MenuBarMetric = .auto,
         widgetOriginX: Double? = nil,
         widgetOriginY: Double? = nil,
-        providers: [ProviderConfig] = ProviderConfig.defaultProviders()
+        providers: [ProviderConfig] = ProviderConfig.defaultProviders(),
+        seededBuiltInKinds: [ProviderKind]? = ProviderConfig.defaultProviders().map(\.kind)
     ) {
         self.refreshIntervalSeconds = refreshIntervalSeconds
         self.showDesktopWidget = showDesktopWidget
@@ -440,12 +584,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.widgetOriginX = widgetOriginX
         self.widgetOriginY = widgetOriginY
         self.providers = providers
+        self.seededBuiltInKinds = seededBuiltInKinds
     }
 
     private enum CodingKeys: String, CodingKey {
         case refreshIntervalSeconds, showDesktopWidget, widgetLevel, compactWidget
         case showRemainingPercent, widgetOpacity, menuBarDisplayMode
         case menuBarProviderId, menuBarMetric, widgetOriginX, widgetOriginY, providers
+        case seededBuiltInKinds
     }
 
     public init(from decoder: Decoder) throws {
@@ -462,5 +608,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
         widgetOriginX = try c.decodeIfPresent(Double.self, forKey: .widgetOriginX)
         widgetOriginY = try c.decodeIfPresent(Double.self, forKey: .widgetOriginY)
         providers = try c.decodeIfPresent([ProviderConfig].self, forKey: .providers) ?? ProviderConfig.defaultProviders()
+        seededBuiltInKinds = try c.decodeIfPresent([ProviderKind].self, forKey: .seededBuiltInKinds)
     }
 }

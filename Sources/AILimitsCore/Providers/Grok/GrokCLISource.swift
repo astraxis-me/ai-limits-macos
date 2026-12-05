@@ -38,7 +38,10 @@ public enum GrokCLISource {
         return nil
     }
 
-    public static func fetchUsage(timeoutSeconds: TimeInterval = 10.0) async -> UsageFetchResult {
+    public static func fetchUsage(
+        providerId: String = GrokOAuthService.legacyProviderId,
+        timeoutSeconds: TimeInterval = 10.0
+    ) async -> UsageFetchResult {
         let identity = loadIdentity()
         guard let executablePath = findGrokExecutable() else {
             if identity != nil {
@@ -56,6 +59,7 @@ public enum GrokCLISource {
                 let result = runACPProcess(
                     executablePath: executablePath,
                     identity: identity,
+                    providerId: providerId,
                     timeoutSeconds: timeoutSeconds
                 )
                 continuation.resume(returning: result)
@@ -66,6 +70,7 @@ public enum GrokCLISource {
     private static func runACPProcess(
         executablePath: String,
         identity: GrokCLIIdentity?,
+        providerId: String,
         timeoutSeconds: TimeInterval
     ) -> UsageFetchResult {
         let process = Process()
@@ -208,7 +213,8 @@ public enum GrokCLISource {
         if let snapshot = GrokParsers.parseACPBillingPayload(
             jsonObject: billingResponseObj,
             identity: identity,
-            rawJSON: rawStr
+            rawJSON: rawStr,
+            providerId: providerId
         ) {
             return .success(snapshot)
         }
