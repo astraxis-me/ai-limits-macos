@@ -253,12 +253,17 @@ public struct ProviderCardView: View {
         var rows: [LimitWindow] = []
         if let fiveHour = snapshot.fiveHour { rows.append(fiveHour) }
         if let weekly = snapshot.weekly { rows.append(weekly) }
-        // Grok productUsage (GrokBot / Cursor / AppBuilder) is a share of one weekly pool,
-        // not separate limits — never show as progress bars.
-        if config.kind != .grok {
-            let extrasLimit = compact ? 1 : 2
-            rows.append(contentsOf: snapshot.extraWindows.prefix(extrasLimit))
+        let extrasLimit = compact ? 1 : 2
+        let filteredExtras = snapshot.extraWindows.filter { window in
+            if config.kind == .grok {
+                // Grok productUsage (GrokBot / Cursor / AppBuilder) is a share of one weekly pool,
+                // not separate limits — keep prepaid balance and rate windows, skip product shares.
+                let lower = window.id.lowercased()
+                return !lower.contains("grokbot") && !lower.contains("cursor") && !lower.contains("appbuilder")
+            }
+            return true
         }
+        rows.append(contentsOf: filteredExtras.prefix(extrasLimit))
         return rows
     }
 
@@ -312,7 +317,7 @@ public struct ProviderCardView: View {
             }
             .frame(width: compact ? 20 : 24, height: compact ? 20 : 24)
 
-            Text(config.name)
+            Text(config.displayTitle)
                 .font(GlisseTokens.Typography.cardTitle(compact: compact))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
@@ -500,7 +505,9 @@ public struct ProviderCardView: View {
                 Text(snapshot.sourceLabel)
                     .font(GlisseTokens.Typography.caption)
                     .foregroundStyle(.tertiary)
-                if let acc = snapshot.accountLabel {
+                if let acc = snapshot.accountLabel?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !acc.isEmpty,
+                   config.resolvedAccountLabel?.caseInsensitiveCompare(acc) != .orderedSame {
                     Text("• \(acc)")
                         .font(GlisseTokens.Typography.caption)
                         .foregroundStyle(.tertiary)

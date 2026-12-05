@@ -1681,6 +1681,7 @@ public struct GlisseSidebarRow<Leading: View, Trailing: View>: View {
     public let title: String
     public let subtitle: String
     public let accent: Color
+    public let statusColor: Color?
     public let isSelected: Bool
     public let isDropTarget: Bool
     public let selectionNamespace: Namespace.ID
@@ -1695,6 +1696,7 @@ public struct GlisseSidebarRow<Leading: View, Trailing: View>: View {
         title: String,
         subtitle: String,
         accent: Color,
+        statusColor: Color? = nil,
         isSelected: Bool,
         isDropTarget: Bool = false,
         selectionNamespace: Namespace.ID,
@@ -1706,6 +1708,7 @@ public struct GlisseSidebarRow<Leading: View, Trailing: View>: View {
         self.title = title
         self.subtitle = subtitle
         self.accent = accent
+        self.statusColor = statusColor
         self.isSelected = isSelected
         self.isDropTarget = isDropTarget
         self.selectionNamespace = selectionNamespace
@@ -1731,10 +1734,17 @@ public struct GlisseSidebarRow<Leading: View, Trailing: View>: View {
                     .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-                Text(subtitle)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    if let statusColor {
+                        Circle()
+                            .fill(statusColor)
+                            .frame(width: 5.5, height: 5.5)
+                    }
+                    Text(subtitle)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
 
             Spacer(minLength: 4)
