@@ -44,11 +44,22 @@ public final class ConfigStore: @unchecked Sendable {
               var decoded = try? decoder.decode(AppSettings.self, from: data) else {
             return AppSettings()
         }
-        // Ensure built-in providers remain available if missing (e.g. new Claude slot).
-        let existingIds = Set(decoded.providers.map(\.id))
+        // Seed newly added built-in provider kinds once without resurrecting user-deleted accounts.
+        let alreadySeeded = Set(decoded.seededBuiltInKinds ?? [])
+        let existingKinds = Set(decoded.providers.map(\.kind))
         var mutated = false
-        for builtin in ProviderConfig.defaultProviders() where !existingIds.contains(builtin.id) {
+        for builtin in ProviderConfig.defaultProviders()
+        where !alreadySeeded.contains(builtin.kind) && !existingKinds.contains(builtin.kind) {
             decoded.providers.append(builtin)
+            mutated = true
+        }
+        let allBuiltInKinds = ProviderConfig.defaultProviders().map(\.kind)
+        if decoded.seededBuiltInKinds == nil || !Set(allBuiltInKinds).isSubset(of: alreadySeeded) {
+            var merged = decoded.seededBuiltInKinds ?? []
+            for kind in allBuiltInKinds where !merged.contains(kind) {
+                merged.append(kind)
+            }
+            decoded.seededBuiltInKinds = merged
             mutated = true
         }
         // Keep Antigravity display name in sync (quotas are from Antigravity, not AI Studio).
@@ -139,6 +150,45 @@ public final class ConfigStore: @unchecked Sendable {
             all.removeValue(forKey: providerId)
         }
         return saveSecretsLocked(all)
+    }
+
+    /// Removes all stored secrets (manual cookie/key + OAuth token entries) for a provider account.
+    @discardableResult
+    public func clearAllSecrets(for providerId: String, kind: ProviderKind? = nil) -> Error? {
+        var lastError: Error?
+        if let err = setSecret(nil, for: providerId) {
+            lastError = err
+        }
+        switch kind {
+        case .grok:
+            if let err = GrokOAuthService.clearTokens(in: self, providerId: providerId) {
+                lastError = err
+            }
+        case .chatgpt:
+            if let err = ChatGPTOAuthService.clearTokens(in: self, providerId: providerId) {
+                lastError = err
+            }
+        case .geminiAntigravity:
+            if let err = AntigravityOAuthService.clearTokens(in: self, providerId: providerId) {
+                lastError = err
+            }
+        case .claude:
+            if let err = ClaudeOAuthService.clearTokens(in: self, providerId: providerId) {
+                lastError = err
+            }
+        case .zcode, .customHTTP, .customScript:
+            break
+        case nil:
+            for err in [
+                GrokOAuthService.clearTokens(in: self, providerId: providerId),
+                ChatGPTOAuthService.clearTokens(in: self, providerId: providerId),
+                AntigravityOAuthService.clearTokens(in: self, providerId: providerId),
+                ClaudeOAuthService.clearTokens(in: self, providerId: providerId)
+            ].compactMap({ $0 }) {
+                lastError = err
+            }
+        }
+        return lastError
     }
 
     private func loadSecretsLocked() -> [String: String] {

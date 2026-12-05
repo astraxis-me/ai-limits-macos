@@ -1,7 +1,13 @@
 import Foundation
 
 public enum AntigravityQuotaParser {
-    public static func parse(json: Any, rawJSON: String, email: String?, planName: String? = nil) -> UsageSnapshot? {
+    public static func parse(
+        json: Any,
+        rawJSON: String,
+        email: String?,
+        planName: String? = nil,
+        providerId: String = AntigravityOAuthService.legacyProviderId
+    ) -> UsageSnapshot? {
         let groups = extractGroups(from: json)
         guard !groups.isEmpty else { return nil }
 
@@ -46,7 +52,7 @@ public enum AntigravityQuotaParser {
         guard fiveHour != nil || weekly != nil || !extraWindows.isEmpty else { return nil }
 
         return UsageSnapshot(
-            providerId: "gemini-antigravity",
+            providerId: providerId,
             accountLabel: email,
             planName: planName,
             fiveHour: fiveHour,

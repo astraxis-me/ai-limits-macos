@@ -118,7 +118,12 @@ public enum GrokOAuthService {
     public static let defaultTokenEndpoint = "https://auth.x.ai/oauth2/token"
     public static let discoveryURL = "https://auth.x.ai/.well-known/openid-configuration"
     public static let billingURL = "https://cli-chat-proxy.grok.com/v1/billing?format=credits"
+    public static let legacyProviderId = "grok"
     public static let secretKey = "grok-oauth"
+
+    public static func secretKey(for providerId: String) -> String {
+        providerId == legacyProviderId ? secretKey : "\(secretKey).\(providerId)"
+    }
 
     // MARK: - Pure Testable Helpers
 
@@ -182,8 +187,8 @@ public enum GrokOAuthService {
 
     // MARK: - Token Persistence
 
-    public static func loadTokens(from configStore: ConfigStore) -> GrokOAuthTokens? {
-        guard let raw = configStore.secret(for: secretKey),
+    public static func loadTokens(from configStore: ConfigStore, providerId: String = legacyProviderId) -> GrokOAuthTokens? {
+        guard let raw = configStore.secret(for: secretKey(for: providerId)),
               let data = raw.data(using: .utf8) else {
             return nil
         }
@@ -193,19 +198,19 @@ public enum GrokOAuthService {
     }
 
     @discardableResult
-    public static func saveTokens(_ tokens: GrokOAuthTokens, to configStore: ConfigStore) -> Error? {
+    public static func saveTokens(_ tokens: GrokOAuthTokens, to configStore: ConfigStore, providerId: String = legacyProviderId) -> Error? {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(tokens),
            let str = String(data: data, encoding: .utf8) {
-            return configStore.setSecret(str, for: secretKey)
+            return configStore.setSecret(str, for: secretKey(for: providerId))
         }
         return nil
     }
 
     @discardableResult
-    public static func clearTokens(in configStore: ConfigStore) -> Error? {
-        configStore.setSecret(nil, for: secretKey)
+    public static func clearTokens(in configStore: ConfigStore, providerId: String = legacyProviderId) -> Error? {
+        configStore.setSecret(nil, for: secretKey(for: providerId))
     }
 
     // MARK: - OIDC Discovery & Login Flow
@@ -231,6 +236,7 @@ public enum GrokOAuthService {
 
     public static func startBrowserLogin(
         configStore: ConfigStore,
+        providerId: String = legacyProviderId,
         session: GrokOAuthSession? = nil,
         onOpenURL: @escaping @Sendable (URL) -> Void,
         onStatus: @escaping @Sendable (String) -> Void
@@ -326,7 +332,7 @@ public enum GrokOAuthService {
                 tokenEndpoint: endpoints.token
             )
             if case .success(let tokens) = exchangeResult {
-                saveTokens(tokens, to: configStore)
+                saveTokens(tokens, to: configStore, providerId: providerId)
             }
             return exchangeResult
         }
@@ -347,7 +353,11 @@ public enum GrokOAuthService {
         return await performTokenRequest(params: params, tokenEndpoint: tokenEndpoint, fallbackRefreshToken: nil, fallbackEmail: nil)
     }
 
-    public static func refreshTokens(_ tokens: GrokOAuthTokens, configStore: ConfigStore) async -> GrokOAuthTokens? {
+    public static func refreshTokens(
+        _ tokens: GrokOAuthTokens,
+        configStore: ConfigStore,
+        providerId: String = legacyProviderId
+    ) async -> GrokOAuthTokens? {
         guard let refreshToken = tokens.refreshToken, !refreshToken.isEmpty else {
             return nil
         }
@@ -363,10 +373,10 @@ public enum GrokOAuthService {
             fallbackEmail: tokens.email
         )
         if case .success(let updated) = res {
-            guard loadTokens(from: configStore)?.refreshToken == tokens.refreshToken else {
+            guard loadTokens(from: configStore, providerId: providerId)?.refreshToken == tokens.refreshToken else {
                 return nil
             }
-            saveTokens(updated, to: configStore)
+            saveTokens(updated, to: configStore, providerId: providerId)
             return updated
         }
         return nil
@@ -439,23 +449,23 @@ public enum GrokOAuthService {
 
     // MARK: - Billing / Usage API
 
-    public static func fetchBillingUsage(configStore: ConfigStore) async -> UsageFetchResult {
-        guard var tokens = loadTokens(from: configStore) else {
+    public static func fetchBillingUsage(configStore: ConfigStore, providerId: String = legacyProviderId) async -> UsageFetchResult {
+        guard var tokens = loadTokens(from: configStore, providerId: providerId) else {
             return .needsAuth(reason: "Войдите в Grok через браузер (OAuth)")
         }
 
         // Refresh a bit early — billing calls fail hard on near-expiry tokens.
         if tokens.expiresAt == nil || (tokens.expiresAt?.timeIntervalSinceNow ?? 0) < 120 {
-            if let refreshed = await refreshTokens(tokens, configStore: configStore) {
+            if let refreshed = await refreshTokens(tokens, configStore: configStore, providerId: providerId) {
                 tokens = refreshed
             }
         }
 
-        let firstAttempt = await performBillingRequest(tokens: tokens)
+        let firstAttempt = await performBillingRequest(tokens: tokens, providerId: providerId)
         switch firstAttempt {
         case .unauthorized:
-            if let refreshed = await refreshTokens(tokens, configStore: configStore) {
-                let retry = await performBillingRequest(tokens: refreshed)
+            if let refreshed = await refreshTokens(tokens, configStore: configStore, providerId: providerId) {
+                let retry = await performBillingRequest(tokens: refreshed, providerId: providerId)
                 switch retry {
                 case .success(let snapshot):
                     return .success(snapshot)
@@ -472,8 +482,8 @@ public enum GrokOAuthService {
 
         case .failure(let msg, let raw):
             // One refresh+retry on transient billing failures.
-            if let refreshed = await refreshTokens(tokens, configStore: configStore) {
-                let retry = await performBillingRequest(tokens: refreshed)
+            if let refreshed = await refreshTokens(tokens, configStore: configStore, providerId: providerId) {
+                let retry = await performBillingRequest(tokens: refreshed, providerId: providerId)
                 if case .success(let snapshot) = retry {
                     return .success(snapshot)
                 }
@@ -488,7 +498,7 @@ public enum GrokOAuthService {
         case failure(String, rawDebug: String?)
     }
 
-    private static func performBillingRequest(tokens: GrokOAuthTokens) async -> BillingCallResult {
+    private static func performBillingRequest(tokens: GrokOAuthTokens, providerId: String) async -> BillingCallResult {
         guard let url = URL(string: billingURL) else {
             return .failure("Неверный billing URL", rawDebug: nil)
         }
@@ -518,7 +528,8 @@ public enum GrokOAuthService {
                 jsonObject: json,
                 identity: identity,
                 rawJSON: rawText,
-                sourceLabel: "Grok OAuth"
+                sourceLabel: "Grok OAuth",
+                providerId: providerId
             ) {
                 return .success(snapshot)
             }
@@ -528,10 +539,11 @@ public enum GrokOAuthService {
                 rateLimitPayloads: [("Billing", json)],
                 billingJSON: json,
                 subscriptionJSON: json,
-                rawCombinedJSON: rawText
+                rawCombinedJSON: rawText,
+                providerId: providerId
             ) {
                 return .success(UsageSnapshot(
-                    providerId: "grok",
+                    providerId: providerId,
                     accountLabel: tokens.email ?? webFallback.accountLabel,
                     planName: webFallback.planName,
                     fiveHour: webFallback.fiveHour,

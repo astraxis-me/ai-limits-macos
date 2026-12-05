@@ -33,7 +33,12 @@ public enum ClaudeOAuthService {
     public static let usageURL = "https://api.anthropic.com/api/oauth/usage"
     public static let usageBetaHeader = "oauth-2025-04-20"
     public static let scope = "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload"
+    public static let legacyProviderId = "claude"
     public static let secretKey = "claude-oauth"
+
+    public static func secretKey(for providerId: String) -> String {
+        providerId == legacyProviderId ? secretKey : "\(secretKey).\(providerId)"
+    }
 
     public static func buildAuthorizationURL(
         state: String,
@@ -63,8 +68,8 @@ public enum ClaudeOAuthService {
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
     }
 
-    public static func loadTokens(from configStore: ConfigStore) -> ClaudeOAuthTokens? {
-        guard let raw = configStore.secret(for: secretKey),
+    public static func loadTokens(from configStore: ConfigStore, providerId: String = legacyProviderId) -> ClaudeOAuthTokens? {
+        guard let raw = configStore.secret(for: secretKey(for: providerId)),
               let data = raw.data(using: .utf8) else {
             return nil
         }
@@ -74,26 +79,26 @@ public enum ClaudeOAuthService {
     }
 
     @discardableResult
-    public static func saveTokens(_ tokens: ClaudeOAuthTokens, to configStore: ConfigStore) -> Error? {
+    public static func saveTokens(_ tokens: ClaudeOAuthTokens, to configStore: ConfigStore, providerId: String = legacyProviderId) -> Error? {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(tokens),
            let str = String(data: data, encoding: .utf8) {
-            return configStore.setSecret(str, for: secretKey)
+            return configStore.setSecret(str, for: secretKey(for: providerId))
         }
         return nil
     }
 
     @discardableResult
-    public static func clearTokens(in configStore: ConfigStore) -> Error? {
-        configStore.setSecret(nil, for: secretKey)
+    public static func clearTokens(in configStore: ConfigStore, providerId: String = legacyProviderId) -> Error? {
+        configStore.setSecret(nil, for: secretKey(for: providerId))
     }
 
     /// Explicit import from `~/.claude/.credentials.json` (never prompts macOS Keychain).
     @discardableResult
-    public static func importFromClaudeCode(configStore: ConfigStore) -> Bool {
+    public static func importFromClaudeCode(configStore: ConfigStore, providerId: String = legacyProviderId) -> Bool {
         guard let imported = readClaudeCodeCredentials() else { return false }
-        return saveTokens(imported, to: configStore) == nil
+        return saveTokens(imported, to: configStore, providerId: providerId) == nil
     }
 
     public static func hasClaudeCodeCredentialsOnDisk() -> Bool {
@@ -175,6 +180,7 @@ public enum ClaudeOAuthService {
 
     public static func startBrowserLogin(
         configStore: ConfigStore,
+        providerId: String = legacyProviderId,
         session: GrokOAuthSession? = nil,
         onOpenURL: @escaping @Sendable (URL) -> Void,
         onStatus: @escaping @Sendable (String) -> Void
@@ -301,7 +307,7 @@ public enum ClaudeOAuthService {
                 redirectURI: dynamicRedirectURI
             )
             if case .success(let tokens) = exchange {
-                saveTokens(tokens, to: configStore)
+                saveTokens(tokens, to: configStore, providerId: providerId)
             }
             return exchange
         }
@@ -324,7 +330,11 @@ public enum ClaudeOAuthService {
         return await performTokenRequest(jsonBody: body, fallbackRefreshToken: nil, fallbackEmail: nil, fallbackPlan: nil)
     }
 
-    public static func refreshTokens(_ tokens: ClaudeOAuthTokens, configStore: ConfigStore) async -> ClaudeOAuthTokens? {
+    public static func refreshTokens(
+        _ tokens: ClaudeOAuthTokens,
+        configStore: ConfigStore,
+        providerId: String = legacyProviderId
+    ) async -> ClaudeOAuthTokens? {
         guard let refreshToken = tokens.refreshToken, !refreshToken.isEmpty else { return nil }
         let body: [String: String] = [
             "grant_type": "refresh_token",
@@ -338,10 +348,10 @@ public enum ClaudeOAuthService {
             fallbackPlan: tokens.subscriptionType
         )
         if case .success(let updated) = res {
-            guard loadTokens(from: configStore)?.refreshToken == tokens.refreshToken else {
+            guard loadTokens(from: configStore, providerId: providerId)?.refreshToken == tokens.refreshToken else {
                 return nil
             }
-            saveTokens(updated, to: configStore)
+            saveTokens(updated, to: configStore, providerId: providerId)
             return updated
         }
         return nil
@@ -425,21 +435,21 @@ public enum ClaudeOAuthService {
         return (dict["email"] as? String) ?? (dict["preferred_username"] as? String)
     }
 
-    public static func fetchUsage(configStore: ConfigStore) async -> UsageFetchResult {
-        if var tokens = loadTokens(from: configStore) {
+    public static func fetchUsage(configStore: ConfigStore, providerId: String = legacyProviderId) async -> UsageFetchResult {
+        if var tokens = loadTokens(from: configStore, providerId: providerId) {
             if let expiresAt = tokens.expiresAt, expiresAt.timeIntervalSinceNow < 60 {
-                if let refreshed = await refreshTokens(tokens, configStore: configStore) {
+                if let refreshed = await refreshTokens(tokens, configStore: configStore, providerId: providerId) {
                     tokens = refreshed
                 }
             }
 
-            let first = await performUsageRequest(tokens: tokens)
+            let first = await performUsageRequest(tokens: tokens, providerId: providerId)
             switch first {
             case .success(let snapshot):
                 return .success(snapshot)
             case .unauthorized:
-                if let refreshed = await refreshTokens(tokens, configStore: configStore) {
-                    let retry = await performUsageRequest(tokens: refreshed)
+                if let refreshed = await refreshTokens(tokens, configStore: configStore, providerId: providerId) {
+                    let retry = await performUsageRequest(tokens: refreshed, providerId: providerId)
                     switch retry {
                     case .success(let snapshot):
                         return .success(snapshot)
@@ -455,9 +465,9 @@ public enum ClaudeOAuthService {
             }
         }
 
-        if let rawCookie = configStore.secret(for: "claude")?.trimmingCharacters(in: .whitespacesAndNewlines),
+        if let rawCookie = configStore.secret(for: providerId)?.trimmingCharacters(in: .whitespacesAndNewlines),
            !rawCookie.isEmpty {
-            return await fetchWebSessionUsage(cookieHeader: rawCookie)
+            return await fetchWebSessionUsage(cookieHeader: rawCookie, providerId: providerId)
         }
 
         return .needsAuth(reason: "Добавьте Cookie / sessionKey из claude.ai в настройках")
@@ -490,7 +500,7 @@ public enum ClaudeOAuthService {
         return (uuid: uuid, name: preferred["name"] as? String)
     }
 
-    private static func fetchWebSessionUsage(cookieHeader: String) async -> UsageFetchResult {
+    private static func fetchWebSessionUsage(cookieHeader: String, providerId: String) async -> UsageFetchResult {
         guard let orgsURL = URL(string: "https://claude.ai/api/organizations") else {
             return .failure("Неверный URL claude.ai")
         }
@@ -539,7 +549,8 @@ public enum ClaudeOAuthService {
                 rawJSON: usageRaw,
                 accountLabel: org.name,
                 planName: nil,
-                sourceLabel: "claude.ai (Cookie)"
+                sourceLabel: "claude.ai (Cookie)",
+                providerId: providerId
             ) {
                 return .success(snapshot)
             }
@@ -566,7 +577,7 @@ public enum ClaudeOAuthService {
         case failure(String, rawDebug: String?)
     }
 
-    private static func performUsageRequest(tokens: ClaudeOAuthTokens) async -> UsageCallResult {
+    private static func performUsageRequest(tokens: ClaudeOAuthTokens, providerId: String) async -> UsageCallResult {
         guard let url = URL(string: usageURL) else {
             return .failure("Неверный usage URL", rawDebug: nil)
         }
@@ -598,7 +609,8 @@ public enum ClaudeOAuthService {
                 json: json,
                 rawJSON: rawText,
                 accountLabel: tokens.email,
-                planName: planName
+                planName: planName,
+                providerId: providerId
             ) {
                 return .success(snapshot)
             }

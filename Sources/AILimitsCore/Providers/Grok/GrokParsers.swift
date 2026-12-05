@@ -36,7 +36,8 @@ public enum GrokParsers {
         identity: GrokCLIIdentity? = nil,
         rawJSON: String,
         sourceLabel: String = "Grok CLI",
-        now: Date = Date()
+        now: Date = Date(),
+        providerId: String = GrokOAuthService.legacyProviderId
     ) -> UsageSnapshot? {
         guard let rootDict = jsonObject as? [String: Any] else { return nil }
         // OAuth billing (`cli-chat-proxy…/v1/billing`) wraps payload in `config`;
@@ -169,7 +170,7 @@ public enum GrokParsers {
         }
 
         return UsageSnapshot(
-            providerId: "grok",
+            providerId: providerId,
             accountLabel: identity?.email ?? identity?.teamId,
             planName: formatPlanName(planName),
             fiveHour: fiveHour,
@@ -186,7 +187,8 @@ public enum GrokParsers {
         billingJSON: Any? = nil,
         subscriptionJSON: Any? = nil,
         rawCombinedJSON: String,
-        now: Date = Date()
+        now: Date = Date(),
+        providerId: String = GrokOAuthService.legacyProviderId
     ) -> UsageSnapshot? {
         var fiveHour: LimitWindow?
         var weekly: LimitWindow?
@@ -199,7 +201,13 @@ public enum GrokParsers {
             if let dict = subObj as? [String: Any] {
                 planName = planName ?? findPlanName(in: dict)
                 accountLabel = accountLabel ?? firstString(in: dict, keys: ["email", "username", "handle", "userId"])
-                if let subSnapshot = parseACPBillingPayload(jsonObject: dict, identity: nil, rawJSON: rawCombinedJSON, now: now) {
+                if let subSnapshot = parseACPBillingPayload(
+                    jsonObject: dict,
+                    identity: nil,
+                    rawJSON: rawCombinedJSON,
+                    now: now,
+                    providerId: providerId
+                ) {
                     if fiveHour == nil { fiveHour = subSnapshot.fiveHour }
                     if weekly == nil { weekly = subSnapshot.weekly }
                     extra.append(contentsOf: subSnapshot.extraWindows)
@@ -208,7 +216,13 @@ public enum GrokParsers {
             } else if let arr = subObj as? [[String: Any]] {
                 for dict in arr {
                     planName = planName ?? findPlanName(in: dict)
-                    if let subSnapshot = parseACPBillingPayload(jsonObject: dict, identity: nil, rawJSON: rawCombinedJSON, now: now) {
+                    if let subSnapshot = parseACPBillingPayload(
+                        jsonObject: dict,
+                        identity: nil,
+                        rawJSON: rawCombinedJSON,
+                        now: now,
+                        providerId: providerId
+                    ) {
                         if fiveHour == nil { fiveHour = subSnapshot.fiveHour }
                         if weekly == nil { weekly = subSnapshot.weekly }
                         extra.append(contentsOf: subSnapshot.extraWindows)
@@ -277,7 +291,7 @@ public enum GrokParsers {
         }
 
         return UsageSnapshot(
-            providerId: "grok",
+            providerId: providerId,
             accountLabel: accountLabel,
             planName: formatPlanName(planName),
             fiveHour: fiveHour,

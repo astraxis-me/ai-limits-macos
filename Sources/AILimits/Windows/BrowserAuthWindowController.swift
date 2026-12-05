@@ -22,7 +22,7 @@ public final class BrowserAuthWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        let providerName = manager.settings.providers.first { $0.id == providerId }?.name ?? providerId
+        let providerName = manager.settings.providers.first { $0.id == providerId }?.displayTitle ?? providerId
         let view = BrowserAuthView(
             manager: manager,
             sessionBox: sessionBox,
@@ -42,7 +42,7 @@ public final class BrowserAuthWindowController: NSObject, NSWindowDelegate {
 
         let hosting = NSHostingController(rootView: view)
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 484, height: 260),
+            contentRect: NSRect(x: 0, y: 0, width: 484, height: 276),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -88,6 +88,7 @@ private struct BrowserAuthView: View {
     @State private var lastAuthURL: URL?
     @State private var pastedAuthCode: String = ""
     @State private var awaitingManualCode: Bool = false
+    @State private var copiedLinkNotice: Bool = false
 
     private var providerConfig: ProviderConfig? {
         manager.settings.providers.first { $0.id == providerId }
@@ -98,7 +99,7 @@ private struct BrowserAuthView: View {
     }
 
     private var providerName: String {
-        providerConfig?.name ?? providerId
+        providerConfig?.displayTitle ?? providerId
     }
 
     private var accent: Color {
@@ -225,10 +226,18 @@ private struct BrowserAuthView: View {
                         if supportsBrowserOAuth {
                             if isRunning {
                                 if let lastAuthURL {
-                                    Button("Открыть страницу входа снова") {
+                                    Button("Открыть снова") {
                                         NSWorkspace.shared.open(lastAuthURL)
                                     }
                                     .buttonStyle(.glisse(.prominent(accent: accent)))
+
+                                    Button(copiedLinkNotice ? "Скопировано" : "Скопировать ссылку") {
+                                        NSPasteboard.general.clearContents()
+                                        NSPasteboard.general.setString(lastAuthURL.absoluteString, forType: .string)
+                                        copiedLinkNotice = true
+                                    }
+                                    .buttonStyle(.glisse(.glass))
+                                    .help("Откройте ссылку в окне Инкогнито или другом профиле браузера для второго аккаунта")
                                 }
 
                                 Button("Отмена") {
@@ -246,6 +255,13 @@ private struct BrowserAuthView: View {
                                 .buttonStyle(.glisse(.prominent(accent: accent)))
                             }
                         }
+                    }
+
+                    if supportsBrowserOAuth && isRunning && lastAuthURL != nil {
+                        Text("Для второго аккаунта можно скопировать ссылку и открыть её в режиме Инкогнито или другом профиле браузера.")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(13)
@@ -284,6 +300,7 @@ private struct BrowserAuthView: View {
         lastAuthURL = nil
         pastedAuthCode = ""
         awaitingManualCode = usesManualAuthCode
+        copiedLinkNotice = false
         statusText = "Открываем \(defaultBrowserName)..."
 
         let session = GrokOAuthSession()
@@ -315,7 +332,8 @@ private struct BrowserAuthView: View {
         case .success(let login):
             let emailSuffix = login?.email.map { " (\($0))" } ?? ""
             statusText = "Вход выполнен\(emailSuffix)! Загружаем лимиты..."
-            await manager.refreshGrokCookieStatus()
+            manager.recordDetectedAccountEmail(login?.email, for: providerId)
+            await manager.refreshCredentialStatus()
             await manager.refreshProvider(providerId)
             if case .connected = manager.states[providerId] {
                 statusText = "Готово! Подписка \(providerName) подключена."

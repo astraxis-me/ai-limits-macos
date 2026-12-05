@@ -19,7 +19,7 @@ public final class SettingsWindowController: NSObject {
         }
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 748, height: 556),
+            contentRect: NSRect(x: 0, y: 0, width: 790, height: 590),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false

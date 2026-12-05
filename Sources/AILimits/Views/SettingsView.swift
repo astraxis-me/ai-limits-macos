@@ -7,6 +7,28 @@ private enum SettingsTab: String, Hashable {
     case widget
 }
 
+private enum SidebarMode: String, Hashable {
+    case grouped
+    case order
+}
+
+private enum ActiveSettingsSheet: Identifiable {
+    case addBuiltIn(ProviderKind)
+    case addCustom(initialMode: Int)
+    case rename(ProviderConfig)
+
+    var id: String {
+        switch self {
+        case .addBuiltIn(let kind):
+            return "add-\(kind.rawValue)"
+        case .addCustom(let mode):
+            return "add-custom-\(mode)"
+        case .rename(let provider):
+            return "rename-\(provider.id)"
+        }
+    }
+}
+
 public struct SettingsView: View {
     @ObservedObject public var manager: UsageManager
     @ObservedObject private var updater = AppUpdater.shared
@@ -14,9 +36,12 @@ public struct SettingsView: View {
     @Namespace private var sidebarNamespace
 
     @State private var selectedTab: SettingsTab = .providers
-    @State private var selectedProviderId: String? = "grok"
+    @State private var sidebarMode: SidebarMode = .grouped
+    @State private var selectedProviderId: String?
     @State private var dropTargetProviderId: String?
-    @State private var showAddProviderSheet = false
+    @State private var activeSheet: ActiveSettingsSheet?
+    @State private var showAddAccountPopover = false
+    @State private var accountPendingDelete: ProviderConfig?
 
     public init(manager: UsageManager) {
         self.manager = manager
@@ -77,12 +102,56 @@ public struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 748, height: 556)
+        .frame(width: 790, height: 590)
         .background(GlisseWindowSurface())
         .focusEffectDisabled()
-        .sheet(isPresented: $showAddProviderSheet) {
-            AddCustomProviderSheet(manager: manager)
+        .onAppear {
+            ensureValidSelection()
         }
+        .onChange(of: manager.settings.providers) { _, _ in
+            ensureValidSelection()
+        }
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .addBuiltIn(let kind):
+                AddBuiltInAccountSheet(manager: manager, kind: kind) { newId in
+                    selectedProviderId = newId
+                }
+            case .addCustom(let initialMode):
+                AddCustomProviderSheet(manager: manager, initialMode: initialMode) { newId in
+                    selectedProviderId = newId
+                }
+            case .rename(let provider):
+                RenameAccountSheet(manager: manager, provider: provider)
+            }
+        }
+        .alert(
+            "Удалить аккаунт?",
+            isPresented: Binding(
+                get: { accountPendingDelete != nil },
+                set: { if !$0 { accountPendingDelete = nil } }
+            ),
+            presenting: accountPendingDelete
+        ) { target in
+            Button("Удалить", role: .destructive) {
+                manager.deleteProvider(target.id)
+                accountPendingDelete = nil
+                ensureValidSelection()
+            }
+            Button("Отмена", role: .cancel) {
+                accountPendingDelete = nil
+            }
+        } message: { target in
+            Text("Аккаунт «\(target.displayTitle)» и все его сохранённые токены и ключи будут удалены.")
+        }
+    }
+
+    private func ensureValidSelection() {
+        if let current = selectedProviderId,
+           manager.settings.providers.contains(where: { $0.id == current }) {
+            return
+        }
+        selectedProviderId = manager.settings.providers.first?.id
     }
 
     private func secretErrorBanner(_ message: String) -> some View {
@@ -105,100 +174,70 @@ public struct SettingsView: View {
     private var providersTab: some View {
         HStack(spacing: 12) {
             GlisseSidebar {
-                ForEach(Array(manager.settings.providers.enumerated()), id: \.element.id) { index, provider in
-                    let isSelected = selectedProviderId == provider.id
-                    let rowAccent = Color(hex: provider.accentHex)
+                GlisseSegmentedControl(
+                    selection: $sidebarMode,
+                    options: [
+                        GlisseOption(value: .grouped, title: "По сервисам"),
+                        GlisseOption(value: .order, title: "Порядок")
+                    ]
+                )
+                .padding(.bottom, 4)
 
-                    GlisseSidebarRow(
-                        id: provider.id,
-                        title: provider.name,
-                        subtitle: provider.kind.displayTypeName,
-                        accent: rowAccent,
-                        isSelected: isSelected,
-                        isDropTarget: dropTargetProviderId == provider.id,
-                        selectionNamespace: sidebarNamespace,
-                        onSelect: {
-                            selectedProviderId = provider.id
-                        },
-                        leading: {
-                            ProviderLogoView(config: provider, size: 16)
-                        },
-                        trailing: {
-                            GlisseSwitch(
-                                isOn: Binding(
-                                    get: { provider.isEnabled },
-                                    set: { manager.toggleProvider(provider.id, enabled: $0) }
-                                ),
-                                size: .mini,
-                                accent: rowAccent
-                            )
-                        }
-                    )
-                    .draggable(provider.id)
-                    .dropDestination(for: String.self) { items, _ in
-                        dropTargetProviderId = nil
-                        guard let draggedId = items.first,
-                              let fromIndex = manager.settings.providers.firstIndex(where: { $0.id == draggedId }),
-                              let toIndex = manager.settings.providers.firstIndex(where: { $0.id == provider.id }),
-                              fromIndex != toIndex else {
-                            return false
-                        }
-                        withAnimation(GlisseTokens.Motion.layoutSpring) {
-                            let targetOffset = fromIndex < toIndex ? toIndex + 1 : toIndex
-                            manager.moveProviders(from: IndexSet(integer: fromIndex), to: targetOffset)
-                        }
-                        return true
-                    } isTargeted: { targeted in
-                        dropTargetProviderId = targeted ? provider.id : (dropTargetProviderId == provider.id ? nil : dropTargetProviderId)
-                    }
-                    .contextMenu {
-                        if index > 0 {
-                            Button("Переместить выше") {
-                                withAnimation(GlisseTokens.Motion.layoutSpring) {
-                                    manager.moveProviders(from: IndexSet(integer: index), to: index - 1)
-                                }
-                            }
-                        }
-                        if index < manager.settings.providers.count - 1 {
-                            Button("Переместить ниже") {
-                                withAnimation(GlisseTokens.Motion.layoutSpring) {
-                                    manager.moveProviders(from: IndexSet(integer: index), to: index + 2)
-                                }
-                            }
-                        }
-                    }
+                if sidebarMode == .grouped {
+                    groupedSidebarList
+                } else {
+                    orderedSidebarList
                 }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Button {
-                        showAddProviderSheet = true
+                        showAddAccountPopover.toggle()
                     } label: {
-                        Label("Добавить свой", systemImage: "plus")
+                        Label("Добавить аккаунт", systemImage: "plus")
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.glisse(.glass))
+                    .popover(isPresented: $showAddAccountPopover, arrowEdge: .top) {
+                        addAccountPopoverContent
+                    }
 
-                    Text("Перетащите строки ⋮⋮ чтобы поменять порядок в виджете и трее.")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text(
+                        sidebarMode == .grouped
+                            ? "Нажмите + у сервиса, чтобы добавить ещё один аккаунт."
+                            : "Перетащите строки ⋮⋮ чтобы поменять порядок в виджете и трее."
+                    )
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(width: 258)
+            .frame(width: 286)
 
             // Detail pane inside floating glass card area
             ScrollView {
                 if let selectedId = selectedProviderId,
                    let provider = manager.settings.providers.first(where: { $0.id == selectedId }) {
                     GlisseCard(cornerRadius: 15, accent: Color(hex: provider.accentHex)) {
-                        ProviderDetailPane(manager: manager, provider: provider)
-                            .padding(18)
+                        ProviderDetailPane(
+                            manager: manager,
+                            provider: provider,
+                            onRename: { activeSheet = .rename(provider) },
+                            onDelete: { accountPendingDelete = provider }
+                        )
+                        .padding(18)
                     }
                 } else {
                     GlisseCard(cornerRadius: 15) {
-                        VStack(spacing: 8) {
-                            Text("Выберите провайдера слева")
+                        VStack(spacing: 10) {
+                            Text("Выберите аккаунт слева или добавьте новый")
                                 .font(.system(size: 13))
                                 .foregroundStyle(.secondary)
+                            Button {
+                                showAddAccountPopover = true
+                            } label: {
+                                Label("Добавить аккаунт", systemImage: "plus")
+                            }
+                            .buttonStyle(.glisse(.prominent(accent: GlisseTokens.Status.fill(colorScheme))))
                         }
                         .frame(maxWidth: .infinity, minHeight: 240)
                         .padding(40)
@@ -210,6 +249,315 @@ public struct SettingsView: View {
         .padding(.horizontal, 14)
         .padding(.top, 6)
         .padding(.bottom, 14)
+    }
+
+    @ViewBuilder
+    private var groupedSidebarList: some View {
+        ForEach(ProviderKind.builtInCases, id: \.rawValue) { kind in
+            let accounts = manager.settings.providers.filter { $0.kind == kind }
+            let kindAccent = Color(hex: kind.defaultAccentHex)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    ProviderLogoView(
+                        kind: kind,
+                        symbolName: kind.defaultSymbolName,
+                        accent: kindAccent,
+                        size: 12
+                    )
+                    Text(kind.defaultName)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    if accounts.count > 1 {
+                        GlisseBadge("\(accounts.count)", tone: .subtle)
+                    }
+                    Spacer(minLength: 4)
+                    Button {
+                        activeSheet = .addBuiltIn(kind)
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.glisse(.icon, size: 20))
+                    .help("Добавить аккаунт \(kind.defaultName)")
+                }
+                .padding(.horizontal, 6)
+                .padding(.top, 5)
+
+                if accounts.isEmpty {
+                    Button {
+                        activeSheet = .addBuiltIn(kind)
+                    } label: {
+                        Text("Нет аккаунтов — нажмите +")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.tertiary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    ForEach(accounts) { provider in
+                        accountSidebarRow(provider, inGroupedMode: true)
+                    }
+                }
+            }
+        }
+
+        let customAccounts = manager.settings.providers.filter { !$0.kind.isBuiltIn }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: "wrench.and.screwdriver.fill")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text("Свои источники")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                if customAccounts.count > 1 {
+                    GlisseBadge("\(customAccounts.count)", tone: .subtle)
+                }
+                Spacer(minLength: 4)
+                Button {
+                    activeSheet = .addCustom(initialMode: 0)
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.glisse(.icon, size: 20))
+                .help("Добавить свой источник")
+            }
+            .padding(.horizontal, 6)
+            .padding(.top, 6)
+
+            if customAccounts.isEmpty {
+                Button {
+                    activeSheet = .addCustom(initialMode: 0)
+                } label: {
+                    Text("Нет своих источников — нажмите +")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+            } else {
+                ForEach(customAccounts) { provider in
+                    accountSidebarRow(provider, inGroupedMode: true)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var orderedSidebarList: some View {
+        ForEach(manager.settings.providers) { provider in
+            accountSidebarRow(provider, inGroupedMode: false)
+        }
+    }
+
+    private func accountSidebarRow(_ provider: ProviderConfig, inGroupedMode: Bool) -> some View {
+        let isSelected = selectedProviderId == provider.id
+        let rowAccent = Color(hex: provider.accentHex)
+        let title: String
+        if inGroupedMode && provider.kind.isBuiltIn {
+            title = provider.resolvedAccountLabel ?? "Основной аккаунт"
+        } else {
+            title = provider.displayTitle
+        }
+        let subtitle = accountSubtitle(for: provider, inGroupedMode: inGroupedMode)
+        let dotColor = statusDotColor(for: provider)
+
+        return GlisseSidebarRow(
+            id: provider.id,
+            title: title,
+            subtitle: subtitle,
+            accent: rowAccent,
+            statusColor: dotColor,
+            isSelected: isSelected,
+            isDropTarget: dropTargetProviderId == provider.id,
+            selectionNamespace: sidebarNamespace,
+            onSelect: {
+                selectedProviderId = provider.id
+            },
+            leading: {
+                ProviderLogoView(config: provider, size: 16)
+            },
+            trailing: {
+                GlisseSwitch(
+                    isOn: Binding(
+                        get: { provider.isEnabled },
+                        set: { manager.toggleProvider(provider.id, enabled: $0) }
+                    ),
+                    size: .mini,
+                    accent: rowAccent
+                )
+            }
+        )
+        .draggable(provider.id)
+        .dropDestination(for: String.self) { items, _ in
+            dropTargetProviderId = nil
+            guard let draggedId = items.first,
+                  let fromIndex = manager.settings.providers.firstIndex(where: { $0.id == draggedId }),
+                  let toIndex = manager.settings.providers.firstIndex(where: { $0.id == provider.id }),
+                  fromIndex != toIndex else {
+                return false
+            }
+            withAnimation(GlisseTokens.Motion.layoutSpring) {
+                let targetOffset = fromIndex < toIndex ? toIndex + 1 : toIndex
+                manager.moveProviders(from: IndexSet(integer: fromIndex), to: targetOffset)
+            }
+            return true
+        } isTargeted: { targeted in
+            dropTargetProviderId = targeted ? provider.id : (dropTargetProviderId == provider.id ? nil : dropTargetProviderId)
+        }
+        .contextMenu {
+            Button("Переименовать...") {
+                activeSheet = .rename(provider)
+            }
+            if let index = manager.settings.providers.firstIndex(where: { $0.id == provider.id }) {
+                if index > 0 {
+                    Button("Переместить выше") {
+                        withAnimation(GlisseTokens.Motion.layoutSpring) {
+                            manager.moveProviders(from: IndexSet(integer: index), to: index - 1)
+                        }
+                    }
+                }
+                if index < manager.settings.providers.count - 1 {
+                    Button("Переместить ниже") {
+                        withAnimation(GlisseTokens.Motion.layoutSpring) {
+                            manager.moveProviders(from: IndexSet(integer: index), to: index + 2)
+                        }
+                    }
+                }
+            }
+            Divider()
+            Button("Удалить", role: .destructive) {
+                accountPendingDelete = provider
+            }
+        }
+    }
+
+    private func accountSubtitle(for provider: ProviderConfig, inGroupedMode: Bool) -> String {
+        let state = manager.states[provider.id] ?? .needsAuth
+        let stateText: String
+        switch state {
+        case .connected: stateText = "Подключён"
+        case .needsAuth: stateText = "Нужен вход"
+        case .loading: stateText = "Обновление..."
+        case .error: stateText = "Ошибка"
+        case .planned: stateText = "Скоро"
+        }
+
+        if !inGroupedMode {
+            return "\(provider.kind.displayTypeName) · \(stateText)"
+        }
+        if let label = provider.accountLabel?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !label.isEmpty,
+           let email = manager.oauthEmail(for: provider),
+           label.caseInsensitiveCompare(email) != .orderedSame {
+            return "\(stateText) · \(email)"
+        }
+        return stateText
+    }
+
+    private func statusDotColor(for provider: ProviderConfig) -> Color {
+        switch manager.states[provider.id] ?? .needsAuth {
+        case .connected:
+            return GlisseTokens.Status.healthy
+        case .needsAuth, .error:
+            return GlisseTokens.Status.warning
+        case .loading:
+            return Color(hex: provider.accentHex)
+        case .planned:
+            return .secondary
+        }
+    }
+
+    private var addAccountPopoverContent: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Выберите сервис")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.top, 4)
+
+            ForEach(ProviderKind.builtInCases, id: \.rawValue) { kind in
+                Button {
+                    showAddAccountPopover = false
+                    activeSheet = .addBuiltIn(kind)
+                } label: {
+                    HStack(spacing: 8) {
+                        ProviderLogoView(
+                            kind: kind,
+                            symbolName: kind.defaultSymbolName,
+                            accent: Color(hex: kind.defaultAccentHex),
+                            size: 15
+                        )
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(kind.defaultName)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(.primary)
+                            Text(kind.displayTypeName)
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Divider()
+                .padding(.vertical, 2)
+
+            Button {
+                showAddAccountPopover = false
+                activeSheet = .addCustom(initialMode: 0)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "network")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(hex: "#F59E0B"))
+                        .frame(width: 15)
+                    Text("Свой HTTP API")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                showAddAccountPopover = false
+                activeSheet = .addCustom(initialMode: 1)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "terminal.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(hex: "#F59E0B"))
+                        .frame(width: 15)
+                    Text("Свой скрипт / CLI")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(8)
+        .frame(width: 244)
     }
 
     private var widgetTab: some View {
@@ -500,7 +848,7 @@ public struct SettingsView: View {
             list.append(
                 GlisseOption(
                     value: provider.id,
-                    title: provider.name,
+                    title: provider.displayTitle,
                     subtitle: provider.kind.displayTypeName,
                     swatch: Color(hex: provider.accentHex)
                 )
@@ -533,6 +881,8 @@ private extension MenuBarDisplayMode {
 private struct ProviderDetailPane: View {
     @ObservedObject var manager: UsageManager
     let provider: ProviderConfig
+    let onRename: () -> Void
+    let onDelete: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var manualCookieInput: String = ""
@@ -573,19 +923,47 @@ private struct ProviderDetailPane: View {
                 .frame(width: 36, height: 36)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(provider.name)
+                    Text(provider.displayTitle)
                         .font(.system(size: 16, weight: .bold))
-                    Text(provider.kind.displayTypeName)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(provider.kind.displayTypeName)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                        if let label = provider.accountLabel?.trimmingCharacters(in: .whitespacesAndNewlines),
+                           !label.isEmpty,
+                           let email = manager.oauthEmail(for: provider),
+                           label.caseInsensitiveCompare(email) != .orderedSame {
+                            GlisseBadge(email, systemImage: "person.crop.circle", tone: .subtle)
+                        }
+                    }
                 }
 
                 Spacer()
 
                 Button {
+                    onRename()
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .buttonStyle(.glisse(.icon, size: 28))
+                .help("Переименовать аккаунт")
+
+                Button {
+                    onDelete()
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(GlisseTokens.Status.destructive(colorScheme))
+                }
+                .buttonStyle(.glisse(.icon, size: 28))
+                .help("Удалить аккаунт")
+
+                Button {
                     Task { await manager.refreshProvider(provider.id) }
                 } label: {
-                    Label("Проверить сейчас", systemImage: "arrow.clockwise")
+                    Label("Проверить", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.glisse(.prominent(accent: accent)))
             }
@@ -608,46 +986,49 @@ private struct ProviderDetailPane: View {
             case .customScript:
                 customScriptSection
             }
-
-            if provider.kind == .customHTTP || provider.kind == .customScript {
-                Rectangle().fill(palette.dividerColor).frame(height: 0.75)
-                HStack {
-                    Spacer()
-                    Button(role: .destructive) {
-                        manager.deleteProvider(provider.id)
-                    } label: {
-                        Label("Удалить провайдера", systemImage: "trash")
-                            .foregroundStyle(GlisseTokens.Status.destructive(colorScheme))
-                    }
-                    .buttonStyle(.glisse(.glass))
-                }
-            }
         }
         .onAppear {
-            manualCookieInput = manager.configStore.secret(for: provider.id) ?? ""
-            customSecretInput = manager.configStore.secret(for: provider.id) ?? ""
-            claudeCookieInput = manager.configStore.secret(for: provider.id) ?? ""
-            zcodeKeyInput = manager.configStore.secret(for: provider.id) ?? ""
+            loadInputs(for: provider.id)
         }
         .onChange(of: provider.id) { _, newId in
-            manualCookieInput = manager.configStore.secret(for: newId) ?? ""
-            customSecretInput = manager.configStore.secret(for: newId) ?? ""
-            claudeCookieInput = manager.configStore.secret(for: newId) ?? ""
-            zcodeKeyInput = manager.configStore.secret(for: newId) ?? ""
+            loadInputs(for: newId)
+            grokSyncMessage = nil
+            chatgptAuthMessage = nil
+            geminiAuthMessage = nil
+            claudeAuthMessage = nil
+            zcodeAuthMessage = nil
         }
     }
 
+    private func loadInputs(for providerId: String) {
+        let secret = manager.configStore.secret(for: providerId) ?? ""
+        manualCookieInput = secret
+        customSecretInput = secret
+        claudeCookieInput = secret
+        zcodeKeyInput = secret
+    }
+
     private var grokSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let hasOAuth = manager.hasOAuthTokens(for: provider)
+        let hasWebCookies = manager.hasWebCookies(for: provider.id)
+        let hasManual = !(manager.configStore.secret(for: provider.id)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty ?? true)
+        let hasCLI = manager.hasGrokCLIAuthOnDisk
+        let email = manager.oauthEmail(for: provider)
+
+        return VStack(alignment: .leading, spacing: 12) {
             GlisseCard(cornerRadius: 12, accent: accent) {
                 VStack(alignment: .leading, spacing: 6) {
-                    let hasOAuth = manager.hasGrokOAuthTokens
                     HStack(spacing: 7) {
-                        Image(systemName: hasOAuth ? "checkmark.circle.fill" : "circle.dashed")
-                            .foregroundStyle(hasOAuth ? GlisseTokens.Status.healthy : .secondary)
+                        Image(systemName: (hasOAuth || hasWebCookies || hasManual) ? "checkmark.circle.fill" : "circle.dashed")
+                            .foregroundStyle((hasOAuth || hasWebCookies || hasManual) ? GlisseTokens.Status.healthy : .secondary)
                         if hasOAuth {
-                            let emailSuffix = manager.grokOAuthEmail.map { " (\($0))" } ?? ""
+                            let emailSuffix = email.map { " (\($0))" } ?? ""
                             Text("Grok OAuth подключён\(emailSuffix)")
+                                .font(.system(size: 12, weight: .medium))
+                        } else if hasWebCookies || hasManual {
+                            Text("Grok подключён через Cookie / веб-сессию")
                                 .font(.system(size: 12, weight: .medium))
                         } else {
                             Text("Grok OAuth не авторизован")
@@ -655,11 +1036,10 @@ private struct ProviderDetailPane: View {
                         }
                     }
 
-                    let hasCLI = GrokCLISource.loadIdentity() != nil && GrokCLISource.findGrokExecutable() != nil
                     if hasCLI {
                         HStack(spacing: 7) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(GlisseTokens.Status.healthy)
+                            Image(systemName: "doc.text.fill")
+                                .foregroundStyle(accent)
                             Text("Найден локальный ~/.grok/auth.json")
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
@@ -678,9 +1058,27 @@ private struct ProviderDetailPane: View {
                 }
                 .buttonStyle(.glisse(.prominent(accent: accent)))
 
+                if hasCLI {
+                    Button {
+                        Task {
+                            if let err = await manager.useGrokCLI(for: provider.id) {
+                                grokSyncSuccess = false
+                                grokSyncMessage = err
+                            } else {
+                                grokSyncSuccess = true
+                                grokSyncMessage = "Режим Grok CLI включён, лимиты обновлены."
+                            }
+                        }
+                    } label: {
+                        Label("Из Grok CLI", systemImage: "terminal")
+                    }
+                    .buttonStyle(.glisse(.glass))
+                }
+
                 Button {
                     Task {
-                        await manager.clearGrokSession()
+                        manualCookieInput = ""
+                        await manager.clearGrokSession(providerId: provider.id)
                         grokSyncSuccess = false
                         grokSyncMessage = "Сессия Grok сброшена."
                     }
@@ -736,7 +1134,7 @@ private struct ProviderDetailPane: View {
                         )
                         Button("Сохранить") {
                             Task {
-                                if let err = await manager.applyManualGrokCookieInput(manualCookieInput) {
+                                if let err = await manager.applyManualGrokCookieInput(manualCookieInput, providerId: provider.id) {
                                     grokSyncSuccess = false
                                     grokSyncMessage = err
                                 } else {
@@ -753,15 +1151,17 @@ private struct ProviderDetailPane: View {
     }
 
     private var chatgptSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let hasOAuth = manager.hasOAuthTokens(for: provider)
+        let email = manager.oauthEmail(for: provider)
+
+        return VStack(alignment: .leading, spacing: 12) {
             GlisseCard(cornerRadius: 12, accent: accent) {
                 VStack(alignment: .leading, spacing: 6) {
-                    let hasOAuth = manager.hasChatGPTOAuthTokens
                     HStack(spacing: 7) {
                         Image(systemName: hasOAuth ? "checkmark.circle.fill" : "circle.dashed")
                             .foregroundStyle(hasOAuth ? GlisseTokens.Status.healthy : .secondary)
                         if hasOAuth {
-                            let emailSuffix = manager.chatgptOAuthEmail.map { " (\($0))" } ?? ""
+                            let emailSuffix = email.map { " (\($0))" } ?? ""
                             Text("ChatGPT OAuth подключён\(emailSuffix)")
                                 .font(.system(size: 12, weight: .medium))
                         } else {
@@ -795,7 +1195,7 @@ private struct ProviderDetailPane: View {
                 if manager.hasCodexCLIAuthOnDisk {
                     Button {
                         Task {
-                            if let err = await manager.importChatGPTFromCodexCLI() {
+                            if let err = await manager.importChatGPTFromCodexCLI(providerId: provider.id) {
                                 chatgptAuthSuccess = false
                                 chatgptAuthMessage = err
                             } else {
@@ -811,7 +1211,7 @@ private struct ProviderDetailPane: View {
 
                 Button {
                     Task {
-                        await manager.clearChatGPTSession()
+                        await manager.clearChatGPTSession(providerId: provider.id)
                         chatgptAuthSuccess = true
                         chatgptAuthMessage = "Сессия ChatGPT сброшена."
                     }
@@ -833,15 +1233,17 @@ private struct ProviderDetailPane: View {
     }
 
     private var geminiSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let hasOAuth = manager.hasOAuthTokens(for: provider)
+        let email = manager.oauthEmail(for: provider)
+
+        return VStack(alignment: .leading, spacing: 12) {
             GlisseCard(cornerRadius: 12, accent: accent) {
                 VStack(alignment: .leading, spacing: 6) {
-                    let hasOAuth = manager.hasGeminiOAuthTokens
                     HStack(spacing: 7) {
                         Image(systemName: hasOAuth ? "checkmark.circle.fill" : "circle.dashed")
                             .foregroundStyle(hasOAuth ? GlisseTokens.Status.healthy : .secondary)
                         if hasOAuth {
-                            let emailSuffix = manager.geminiOAuthEmail.map { " (\($0))" } ?? ""
+                            let emailSuffix = email.map { " (\($0))" } ?? ""
                             Text("Google / Antigravity OAuth подключён\(emailSuffix)")
                                 .font(.system(size: 12, weight: .medium))
                         } else {
@@ -864,7 +1266,7 @@ private struct ProviderDetailPane: View {
 
                 Button {
                     Task {
-                        await manager.clearGeminiSession()
+                        await manager.clearGeminiSession(providerId: provider.id)
                         geminiAuthSuccess = true
                         geminiAuthMessage = "Сессия Gemini / Antigravity сброшена."
                     }
@@ -886,7 +1288,8 @@ private struct ProviderDetailPane: View {
     }
 
     private var claudeSection: some View {
-        let hasOAuth = manager.hasClaudeOAuthTokens
+        let hasOAuth = manager.hasOAuthTokens(for: provider)
+        let email = manager.oauthEmail(for: provider)
         let hasCookie = !(manager.configStore.secret(for: provider.id)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .isEmpty ?? true)
@@ -899,7 +1302,7 @@ private struct ProviderDetailPane: View {
                         Image(systemName: hasAny ? "checkmark.circle.fill" : "circle.dashed")
                             .foregroundStyle(hasAny ? GlisseTokens.Status.healthy : .secondary)
                         if hasOAuth {
-                            let emailSuffix = manager.claudeOAuthEmail.map { " (\($0))" } ?? ""
+                            let emailSuffix = email.map { " (\($0))" } ?? ""
                             Text("Claude подключён через OAuth\(emailSuffix)")
                                 .font(.system(size: 12, weight: .medium))
                         } else if hasCookie {
@@ -936,7 +1339,7 @@ private struct ProviderDetailPane: View {
                 if manager.hasClaudeCodeAuthOnDisk {
                     Button {
                         Task {
-                            if let err = await manager.importClaudeFromClaudeCode() {
+                            if let err = await manager.importClaudeFromClaudeCode(providerId: provider.id) {
                                 claudeAuthSuccess = false
                                 claudeAuthMessage = err
                             } else {
@@ -953,7 +1356,7 @@ private struct ProviderDetailPane: View {
                 Button {
                     Task {
                         claudeCookieInput = ""
-                        await manager.clearClaudeSession()
+                        await manager.clearClaudeSession(providerId: provider.id)
                         claudeAuthSuccess = true
                         claudeAuthMessage = "Сессия Claude сброшена."
                     }
@@ -977,7 +1380,7 @@ private struct ProviderDetailPane: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Button {
                         Task {
-                            let feedback = await manager.importClaudeSessionFromKeychainFreeBrowsers()
+                            let feedback = await manager.importClaudeSessionFromKeychainFreeBrowsers(providerId: provider.id)
                             switch feedback {
                             case .success(let browserName):
                                 claudeAuthSuccess = true
@@ -1022,7 +1425,7 @@ private struct ProviderDetailPane: View {
 
                     Button {
                         Task {
-                            if let err = await manager.applyClaudeWebCookieInput(claudeCookieInput) {
+                            if let err = await manager.applyClaudeWebCookieInput(claudeCookieInput, providerId: provider.id) {
                                 claudeAuthSuccess = false
                                 claudeAuthMessage = err
                             } else {
@@ -1337,13 +1740,220 @@ private struct ProviderDetailPane: View {
     }
 }
 
+private struct AddBuiltInAccountSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var manager: UsageManager
+    let kind: ProviderKind
+    var onAdded: ((String) -> Void)? = nil
+
+    @State private var accountLabel: String = ""
+    @State private var zcodeRegion: ZCodeRegion = .global
+    @State private var zcodeAPIKey: String = ""
+
+    private var accent: Color {
+        Color(hex: kind.defaultAccentHex)
+    }
+
+    private var helperText: String {
+        switch kind {
+        case .grok, .chatgpt, .geminiAntigravity, .claude:
+            return "После добавления откройте вход в браузере (или импортируйте сессию из CLI). Секреты хранятся отдельно для каждого аккаунта."
+        case .zcode:
+            return "Укажите API-ключ Z.ai / BigModel сразу или добавьте его позже в настройках аккаунта."
+        default:
+            return ""
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                ProviderLogoView(
+                    kind: kind,
+                    symbolName: kind.defaultSymbolName,
+                    accent: accent,
+                    size: 22
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Новый аккаунт \(kind.defaultName)")
+                        .font(.system(size: 16, weight: .bold))
+                    Text(kind.displayTypeName)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            GlisseCard(cornerRadius: 13, accent: accent) {
+                VStack(alignment: .leading, spacing: 10) {
+                    GlisseInput(
+                        "Метка аккаунта (например: Work, work@gmail.com)",
+                        text: $accountLabel,
+                        systemImage: "person.crop.circle",
+                        accent: accent
+                    )
+
+                    if kind == .zcode {
+                        HStack(spacing: 10) {
+                            Text("Платформа")
+                                .font(.system(size: 12, weight: .medium))
+                            Spacer()
+                            GlisseSelect(
+                                selection: $zcodeRegion,
+                                options: ZCodeRegion.allCases.map {
+                                    GlisseOption(value: $0, title: $0.title)
+                                },
+                                accent: accent,
+                                minPopoverWidth: 210
+                            )
+                            .frame(width: 210)
+                        }
+
+                        GlisseSecureInput(
+                            "API-ключ Z.ai / GLM Coding Plan (необязательно)",
+                            text: $zcodeAPIKey,
+                            systemImage: "key.fill",
+                            accent: accent
+                        )
+                    }
+
+                    Text(helperText)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(13)
+            }
+
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Отмена") {
+                    dismiss()
+                }
+                .buttonStyle(.glisse(.glass))
+
+                Button("Добавить") {
+                    let created = manager.addAccount(
+                        kind: kind,
+                        accountLabel: accountLabel,
+                        zcodeRegion: kind == .zcode ? zcodeRegion : nil
+                    )
+                    let trimmedKey = zcodeAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if kind == .zcode, !trimmedKey.isEmpty {
+                        Task {
+                            _ = await manager.applyZCodeAPIKey(trimmedKey, providerId: created.id)
+                        }
+                    }
+                    onAdded?(created.id)
+                    dismiss()
+                }
+                .buttonStyle(.glisse(.prominent(accent: accent)))
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+        .background(GlisseWindowSurface())
+        .focusEffectDisabled()
+    }
+}
+
+private struct RenameAccountSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var manager: UsageManager
+    let provider: ProviderConfig
+
+    @State private var name: String
+    @State private var accountLabel: String
+
+    init(manager: UsageManager, provider: ProviderConfig) {
+        self.manager = manager
+        self.provider = provider
+        _name = State(initialValue: provider.name)
+        _accountLabel = State(initialValue: provider.accountLabel ?? "")
+    }
+
+    private var accent: Color {
+        Color(hex: provider.accentHex)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                ProviderLogoView(config: provider, size: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Переименовать аккаунт")
+                        .font(.system(size: 16, weight: .bold))
+                    Text(provider.kind.displayTypeName)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            GlisseCard(cornerRadius: 13, accent: accent) {
+                VStack(alignment: .leading, spacing: 10) {
+                    GlisseInput(
+                        "Название провайдера",
+                        text: $name,
+                        systemImage: "tag",
+                        accent: accent
+                    )
+
+                    GlisseInput(
+                        "Метка аккаунта (email или псевдоним)",
+                        text: $accountLabel,
+                        systemImage: "person.crop.circle",
+                        accent: accent
+                    )
+
+                    if let email = manager.oauthEmail(for: provider) {
+                        Text("Определённый email: \(email)")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(13)
+            }
+
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Отмена") {
+                    dismiss()
+                }
+                .buttonStyle(.glisse(.glass))
+
+                Button("Сохранить") {
+                    manager.renameAccount(
+                        provider.id,
+                        accountLabel: accountLabel,
+                        name: name
+                    )
+                    dismiss()
+                }
+                .buttonStyle(.glisse(.prominent(accent: accent)))
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 440)
+        .background(GlisseWindowSurface())
+        .focusEffectDisabled()
+    }
+}
+
 private struct AddCustomProviderSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var manager: UsageManager
+    var onAdded: ((String) -> Void)? = nil
 
     @State private var name: String = ""
-    @State private var mode: Int = 0 // 0 = HTTP JSON, 1 = Script
+    @State private var accountLabel: String = ""
+    @State private var mode: Int
     @State private var accentHex: String = "#F59E0B"
+
+    init(manager: UsageManager, initialMode: Int = 0, onAdded: ((String) -> Void)? = nil) {
+        self.manager = manager
+        self.onAdded = onAdded
+        _mode = State(initialValue: initialMode)
+    }
 
     // HTTP fields
     @State private var url: String = "https://"
@@ -1416,6 +2026,13 @@ private struct AddCustomProviderSheet: View {
                         )
                         .frame(width: 148)
                     }
+
+                    GlisseInput(
+                        "Метка аккаунта (опционально, например: work)",
+                        text: $accountLabel,
+                        systemImage: "person.crop.circle",
+                        accent: accent
+                    )
 
                     if mode == 0 {
                         VStack(alignment: .leading, spacing: 8) {
@@ -1518,8 +2135,10 @@ private struct AddCustomProviderSheet: View {
                 .buttonStyle(.glisse(.glass))
 
                 Button("Добавить") {
-                    let config = buildConfig(id: "custom-\(UUID().uuidString.prefix(8).lowercased())")
+                    let prefix = mode == 0 ? ProviderKind.customHTTP.idPrefix : ProviderKind.customScript.idPrefix
+                    let config = buildConfig(id: "\(prefix)-\(UUID().uuidString.prefix(8).lowercased())")
                     manager.addProvider(config, secret: mode == 0 ? secretValue : nil)
+                    onAdded?(config.id)
                     dismiss()
                 }
                 .buttonStyle(.glisse(.prominent(accent: accent)))
@@ -1534,6 +2153,8 @@ private struct AddCustomProviderSheet: View {
 
     private func buildConfig(id: String) -> ProviderConfig {
         let finalName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Мой агент" : name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedLabel = accountLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalLabel = trimmedLabel.isEmpty ? nil : trimmedLabel
         if mode == 0 {
             return ProviderConfig(
                 id: id,
@@ -1551,7 +2172,8 @@ private struct AddCustomProviderSheet: View {
                     weeklyResetPath: weeklyResetPath.isEmpty ? nil : weeklyResetPath,
                     planPath: planPath.isEmpty ? nil : planPath,
                     secretHeaderName: secretHeaderName.isEmpty ? nil : secretHeaderName
-                )
+                ),
+                accountLabel: finalLabel
             )
         } else {
             return ProviderConfig(
@@ -1561,7 +2183,8 @@ private struct AddCustomProviderSheet: View {
                 isEnabled: true,
                 accentHex: accentHex,
                 symbolName: "terminal.fill",
-                customScript: CustomScriptConfig(command: scriptCommand, timeoutSeconds: scriptTimeoutSeconds)
+                customScript: CustomScriptConfig(command: scriptCommand, timeoutSeconds: scriptTimeoutSeconds),
+                accountLabel: finalLabel
             )
         }
     }

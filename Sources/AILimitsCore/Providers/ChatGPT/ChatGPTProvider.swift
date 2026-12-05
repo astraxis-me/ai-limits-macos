@@ -11,9 +11,9 @@ public struct ChatGPTProvider: UsageProvider {
 
     public func fetchUsage() async -> UsageFetchResult {
         ChatGPTOAuthService.importCodexAuthIfNeeded(configStore: configStore)
-        guard ChatGPTOAuthService.loadTokens(from: configStore) != nil else {
+        guard ChatGPTOAuthService.loadTokens(from: configStore, providerId: config.id) != nil else {
             return .needsAuth(reason: "Войдите в ChatGPT через браузер")
         }
-        return await ChatGPTOAuthService.fetchUsage(configStore: configStore)
+        return await ChatGPTOAuthService.fetchUsage(configStore: configStore, providerId: config.id)
     }
 }
