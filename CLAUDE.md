@@ -18,4 +18,4 @@ macOS‑приложение (menu bar + плавающий виджет) на S
 - Новые функции — с тестами в `Tests/AILimitsTests`.
 - Версия — в файле `VERSION` (semver), изменения — в `CHANGELOG.md` (по‑русски), пользовательская документация — `README.md` (по‑русски).
 - Тексты интерфейса — по‑русски.
-- Релиз: поднять `VERSION`, дописать `CHANGELOG.md`, затем владелец запускает `./scripts/release.sh` на Mac (собирает zip и публикует GitHub Release; приложение обновляется из GitHub Releases).
+- Релиз: поднять `VERSION`, дописать `CHANGELOG.md`, смёржить в `main`, поставить и запушить тег `v*` (например `v1.2.0`). Workflow `.github/workflows/release.yml` на macos-раннере собирает `dist/AI-Limits-macOS.zip` через `scripts/build-app.sh --dist` и публикует GitHub Release (не draft). Автообновление приложения читает `/releases/latest` и ищет zip с именем `AI-Limits-macOS.zip`. Локальный запасной путь: `./scripts/release.sh` на Mac. Не перезаписывать чужие теги и релизы.
